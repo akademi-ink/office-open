@@ -27,7 +27,7 @@ runs:
           vp-task-${{ runner.os }}-${{ runner.arch }}-
     - name: Build
       shell: bash
-      run: pnpm exec vp run -r --cache --concurrency-limit 4 --filter "./packages/**" build
+      run: pnpm exec vp run --cache --concurrency-limit 4 --filter "./packages/**" build
     - name: Save Vite Task cache
       uses: actions/cache/save@v4
       continue-on-error: true
