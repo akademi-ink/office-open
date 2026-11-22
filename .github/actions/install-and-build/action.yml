@@ -13,7 +13,7 @@ runs:
         cache: pnpm
     - name: Install Dependencies
       shell: bash
-      run: pnpm install --frozen-lockfile
+      run: pnpm install --frozen-lockfile --ignore-scripts
     - name: Build
       shell: bash
       run: pnpm run build

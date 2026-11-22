@@ -1,20 +1,26 @@
 name: Validate
+# Push and PR validation now runs inside default.yml to avoid spawning a
+# duplicate runner and rebuilding the workspace twice. Keep workflow_dispatch
+# for ad-hoc validation runs.
 on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   validate:
     name: Validate
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: "./.github/actions/install-and-build"
       - name: Validate Demos
-        run: npx tsx scripts/validate.ts
+        run: pnpm exec tsx scripts/validate.ts
       - name: Check Container Models
         run: pnpm run containers:check
