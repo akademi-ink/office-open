@@ -32,7 +32,7 @@
     "dev": "pnpm --filter \"./packages/**\" -r dev",
     "build": "pnpm --filter \"./packages/**\" -r build",
     "check": "vp check --fix",
-    "test": "pnpm --filter \"./packages/**\" -r test",
+    "test": "vp test run",
     "corpus:setup": "tsx scripts/corpus-check.ts --setup",
     "models:generate": "tsx scripts/xsd-content-model.ts",
     "models:check": "tsx scripts/xsd-content-model.ts --check",

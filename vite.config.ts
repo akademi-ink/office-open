@@ -1,8 +1,9 @@
 import { configDefaults, defineConfig } from "vite-plus";
 
 export default defineConfig({
+  cacheDir: ".vitest-cache",
   fmt: {
-    ignorePatterns: ["**/docs/content/*/index.md"],
+    ignorePatterns: ["**/docs/content/*/index.md", ".vitest-cache/**"],
     sortImports: {
       type: "natural",
     },
@@ -10,7 +11,7 @@ export default defineConfig({
     sortTailwindcss: {},
   },
   lint: {
-    ignorePatterns: ["**/scripts/**", "**/dist/**", "**/coverage/**"],
+    ignorePatterns: ["**/scripts/**", "**/dist/**", "**/coverage/**", ".vitest-cache/**"],
     options: {
       typeAware: true,
       typeCheck: true,
@@ -24,6 +25,13 @@ export default defineConfig({
     "*": "vp check --fix",
   },
   test: {
+    pool: "threads",
+    maxWorkers: process.env.CI ? 4 : undefined,
+    reporters: process.env.CI ? ["dot"] : ["default"],
+    experimental: {
+      fsModuleCache: true,
+      fsModuleCachePath: ".vitest-cache/fs",
+    },
     coverage: {
       exclude: [
         ...configDefaults.exclude,

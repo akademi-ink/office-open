@@ -16,15 +16,29 @@ permissions:
 
 jobs:
   ci:
-    name: Build · Test · Validate
+    name: Check · Build · Test · Validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v4
       - uses: "./.github/actions/install-and-build"
+      - name: Restore Vitest module cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .vitest-cache
+          key: vitest-fs-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            vitest-fs-${{ runner.os }}-${{ runner.arch }}-
       - name: Test
         run: pnpm run test
+      - name: Save Vitest module cache
+        if: always()
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: .vitest-cache
+          key: vitest-fs-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Validate Demos
         run: pnpm exec tsx scripts/validate.ts
       - name: Check Container Models

@@ -1,5 +1,5 @@
 name: Install dependencies and build
-description: Set up Node.js, pnpm, install dependencies and build
+description: Set up Node.js, pnpm, install dependencies, fail-fast format check, and cached Vite Task build
 
 runs:
   using: composite
@@ -14,6 +14,23 @@ runs:
     - name: Install Dependencies
       shell: bash
       run: pnpm install --frozen-lockfile --ignore-scripts
+    - name: Format Check
+      shell: bash
+      run: pnpm exec vp fmt --check
+    - name: Restore Vite Task cache
+      id: vite-task-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: node_modules/.vite/task-cache
+        key: vp-task-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          vp-task-${{ runner.os }}-${{ runner.arch }}-
     - name: Build
       shell: bash
-      run: pnpm run build
+      run: pnpm exec vp run -r --cache --concurrency-limit 4 --filter "./packages/**" build
+    - name: Save Vite Task cache
+      uses: actions/cache/save@v4
+      continue-on-error: true
+      with:
+        path: node_modules/.vite/task-cache
+        key: vp-task-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
