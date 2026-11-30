@@ -88,4 +88,20 @@ describe("paragraph properties measure round-trip", () => {
     expect(result.indent?.firstLine).toBe(720);
     expect(result.indent?.hanging).toBeUndefined();
   });
+
+  it("drops conflicting w:firstLine when positive w:hanging is specified (ECMA-376 §17.3.1.12)", () => {
+    const { xml } = stringifyParagraphProperties({
+      indent: { left: 720, hanging: 720, firstLine: 0 },
+    });
+    expect(xml).toContain('w:hanging="720"');
+    expect(xml).not.toContain("w:firstLine");
+
+    const parsed = parseParagraphProperties(
+      parseXml(`<w:pPr ${W_NS}><w:ind w:left="720" w:hanging="720" w:firstLine="0"/></w:pPr>`)
+        .elements![0]!,
+      readCtx,
+    ) as { indent?: Record<string, unknown> };
+    expect(parsed.indent?.hanging).toBe(720);
+    expect(parsed.indent?.firstLine).toBeUndefined();
+  });
 });

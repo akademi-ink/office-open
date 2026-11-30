@@ -635,7 +635,10 @@ export function parseParagraphProperties(
     if (typeof hanging === "number" && hanging < 0) indentObj.firstLine ??= -hanging;
     else if (hanging !== undefined) indentObj.hanging = hanging as IndentProperties["hanging"];
     if (typeof firstLine === "number" && firstLine < 0) indentObj.hanging ??= -firstLine;
-    else if (firstLine !== undefined)
+    else if (
+      firstLine !== undefined &&
+      !(typeof indentObj.hanging === "number" && indentObj.hanging > 0)
+    )
       indentObj.firstLine = firstLine as IndentProperties["firstLine"];
     if (Object.keys(indentObj).length > 0) opts.indent = indentObj;
   }

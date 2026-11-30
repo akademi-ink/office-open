@@ -143,6 +143,17 @@ function indentStr(opts: IndentProperties): string {
     firstLine ??= -hanging;
     hanging = undefined;
   }
+  const hangingTwip = hanging !== undefined ? convertToTwip(hanging) : undefined;
+  const firstLineTwip = firstLine !== undefined ? convertToTwip(firstLine) : undefined;
+  // ECMA-376 §17.3.1.12: w:hanging and w:firstLine are mutually exclusive —
+  // when both are supplied, w:hanging wins. Emitting w:firstLine="0" next to a
+  // positive w:hanging breaks hanging indentation in Word 2016.
+  const emitHanging =
+    hangingTwip !== undefined &&
+    (hangingTwip > 0 || firstLineTwip === undefined || firstLineTwip === 0)
+      ? hangingTwip
+      : undefined;
+  const emitFirstLine = emitHanging !== undefined && emitHanging > 0 ? undefined : firstLineTwip;
   const a = attrsRaw({
     "w:start": opts.start !== undefined ? convertToTwip(opts.start) : undefined,
     "w:startChars": opts.startChars !== undefined ? decimalNumber(opts.startChars) : undefined,
@@ -152,10 +163,10 @@ function indentStr(opts: IndentProperties): string {
     "w:leftChars": opts.leftChars !== undefined ? decimalNumber(opts.leftChars) : undefined,
     "w:right": opts.right !== undefined ? convertToTwip(opts.right) : undefined,
     "w:rightChars": opts.rightChars !== undefined ? decimalNumber(opts.rightChars) : undefined,
-    "w:hanging": hanging !== undefined ? convertToTwip(hanging) : undefined,
+    "w:hanging": emitHanging,
     "w:hangingChars":
       opts.hangingChars !== undefined ? decimalNumber(opts.hangingChars) : undefined,
-    "w:firstLine": firstLine !== undefined ? convertToTwip(firstLine) : undefined,
+    "w:firstLine": emitFirstLine,
     "w:firstLineChars":
       opts.firstLineChars !== undefined ? decimalNumber(opts.firstLineChars) : undefined,
   });
