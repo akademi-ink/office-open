@@ -25,7 +25,11 @@ function tocInstructionStr(opts: TableOfContentsOptions): string {
   if (opts.tcFieldIdentifier) instr += ` \\f "${opts.tcFieldIdentifier}"`;
   if (opts.hyperlink) instr += " \\h";
   if (opts.tcFieldLevelRange) instr += ` \\l "${opts.tcFieldLevelRange}"`;
-  if (opts.pageNumbersEntryLevelsRange) instr += ` \\n "${opts.pageNumbersEntryLevelsRange}"`;
+  if (opts.pageNumbersEntryLevelsRange !== undefined) {
+    instr += opts.pageNumbersEntryLevelsRange
+      ? ` \\n "${opts.pageNumbersEntryLevelsRange}"`
+      : " \\n";
+  }
   if (opts.headingStyleRange) instr += ` \\o "${opts.headingStyleRange}"`;
   if (opts.entryAndPageNumberSeparator) instr += ` \\p "${opts.entryAndPageNumberSeparator}"`;
   if (opts.seqFieldIdentifierForPrefix) instr += ` \\s "${opts.seqFieldIdentifierForPrefix}"`;

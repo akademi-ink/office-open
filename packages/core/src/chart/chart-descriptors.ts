@@ -1282,20 +1282,39 @@ function stringifyAxes(opts: ChartSpaceOptions, ctx: WriteContext): string {
 
 // ── Read helpers ──
 
+/** Read c:pt children of a cache/numLit preserving @idx and ptCount holes.
+ *  Missing indices stay undefined slots instead of shifting later points. */
+function readPointArray<T>(
+  container: XmlElement,
+  parseValue: (text: string | undefined) => T | undefined,
+): T[] {
+  const ptEls = (container.elements ?? []).filter((e) => e.name === "c:pt");
+  const countEl = findChild(container, "c:ptCount");
+  const declared = countEl ? Number(attr(countEl, "val")) : Number.NaN;
+  let length = Number.isFinite(declared) && declared >= 0 ? Math.floor(declared) : 0;
+  const entries: Array<{ idx: number; value: T | undefined }> = [];
+  let nextIdx = 0;
+  for (const pt of ptEls) {
+    const rawIdx = attr(pt, "idx");
+    const idx = rawIdx !== undefined ? Number(rawIdx) : nextIdx;
+    if (!Number.isInteger(idx) || idx < 0) continue;
+    nextIdx = idx + 1;
+    if (idx + 1 > length) length = idx + 1;
+    const v = findChild(pt, "c:v");
+    const text = v ? textOf(v) : undefined;
+    entries.push({ idx, value: parseValue(text) });
+  }
+  const out = Array.from({ length }, (): T | undefined => undefined);
+  for (const e of entries) out[e.idx] = e.value;
+  return out as T[];
+}
+
 function readStrCache(el: XmlElement): string[] {
   const strRef = findChild(el, "c:strRef");
   if (!strRef) return [];
   const strCache = findChild(strRef, "c:strCache");
   if (!strCache?.elements) return [];
-  const result: string[] = [];
-  for (const pt of strCache.elements) {
-    if (pt.name === "c:pt") {
-      const v = findChild(pt, "c:v");
-      const text = v ? textOf(v) : "";
-      if (text !== "") result.push(text);
-    }
-  }
-  return result;
+  return readPointArray<string>(strCache, (text) => text);
 }
 
 /** Numeric category labels read as literal text (c:cat > c:numRef > c:numCache). */
@@ -1304,15 +1323,7 @@ function readNumCacheText(el: XmlElement): string[] {
   if (!numRef) return [];
   const numCache = findChild(numRef, "c:numCache");
   if (!numCache?.elements) return [];
-  const result: string[] = [];
-  for (const pt of numCache.elements) {
-    if (pt.name === "c:pt") {
-      const v = findChild(pt, "c:v");
-      const text = v ? (textOf(v) ?? "") : "";
-      result.push(text);
-    }
-  }
-  return result;
+  return readPointArray<string>(numCache, (text) => text);
 }
 
 /** Reference metadata on a data-source slot: the c:f formula and, for numRef,
@@ -1346,15 +1357,7 @@ function readRefMeta(el: XmlElement): { formula?: string; formatCode?: string } 
 function readStrLit(el: XmlElement): string[] | undefined {
   const strLit = findChild(el, "c:strLit");
   if (!strLit) return undefined;
-  const result: string[] = [];
-  for (const pt of strLit.elements ?? []) {
-    if (pt.name === "c:pt") {
-      const v = findChild(pt, "c:v");
-      const text = v ? textOf(v) : "";
-      if (text !== "") result.push(text);
-    }
-  }
-  return result;
+  return readPointArray<string>(strLit, (text) => text);
 }
 
 function readMultiLvlStrCache(el: XmlElement): string[][] | undefined {
@@ -1365,29 +1368,19 @@ function readMultiLvlStrCache(el: XmlElement): string[][] | undefined {
   const levels: string[][] = [];
   for (const lvl of cache.elements ?? []) {
     if (lvl.name !== "c:lvl") continue;
-    const level: string[] = [];
-    for (const pt of lvl.elements ?? []) {
-      if (pt.name === "c:pt") {
-        const v = findChild(pt, "c:v");
-        const text = v ? textOf(v) : "";
-        if (text !== "") level.push(text);
-      }
-    }
-    levels.push(level);
+    levels.push(readPointArray<string>(lvl, (text) => text));
   }
   return levels;
 }
 
+function readNumValue(text: string | undefined): number | undefined {
+  if (text === undefined || text === "") return undefined;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 function readNumLitPoints(numLit: XmlElement): number[] {
-  const result: number[] = [];
-  for (const pt of numLit.elements ?? []) {
-    if (pt.name === "c:pt") {
-      const v = findChild(pt, "c:v");
-      const text = v ? textOf(v) : "";
-      if (text !== "") result.push(Number(text));
-    }
-  }
-  return result;
+  return readPointArray<number>(numLit, readNumValue);
 }
 
 /** A scatter series carries numeric x values when c:xVal holds the
@@ -1409,15 +1402,7 @@ function readNumCache(el: XmlElement): number[] {
   if (!numRef) return [];
   const numCache = findChild(numRef, "c:numCache");
   if (!numCache?.elements) return [];
-  const result: number[] = [];
-  for (const pt of numCache.elements) {
-    if (pt.name === "c:pt") {
-      const v = findChild(pt, "c:v");
-      const text = v ? textOf(v) : "";
-      if (text !== "") result.push(Number(text));
-    }
-  }
-  return result;
+  return readPointArray<number>(numCache, readNumValue);
 }
 
 function readSeriesName(serEl: XmlElement): { name: string | undefined; literal: boolean } {

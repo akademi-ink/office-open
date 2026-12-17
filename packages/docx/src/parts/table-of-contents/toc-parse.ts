@@ -199,7 +199,7 @@ export function parseTocFieldInstruction(instruction: string, opts: Record<strin
   if (switches["f"]) opts.tcFieldIdentifier = switches["f"];
   if ("h" in switches) opts.hyperlink = true;
   if (switches["l"]) opts.tcFieldLevelRange = switches["l"];
-  if (switches["n"]) opts.pageNumbersEntryLevelsRange = switches["n"];
+  if ("n" in switches) opts.pageNumbersEntryLevelsRange = switches["n"] ?? "";
   if (switches["o"]) opts.headingStyleRange = switches["o"];
   if (switches["p"]) opts.entryAndPageNumberSeparator = switches["p"];
   if (switches["s"]) opts.seqFieldIdentifierForPrefix = switches["s"];

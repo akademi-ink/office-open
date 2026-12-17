@@ -18,7 +18,12 @@
  */
 
 import { RELATIONSHIP_TYPES, TargetModeType } from "@office-open/core";
-import { akademiGenerationScope, convertToEmu, uniqueNumericIdCreator } from "@office-open/core";
+import {
+  akademiGenerationScope,
+  convertToEmu,
+  emitAngle,
+  uniqueNumericIdCreator,
+} from "@office-open/core";
 import type { CustomDescriptor, WriteContext } from "@office-open/core/descriptor";
 import type {
   BlipEffectsOptions,
@@ -713,7 +718,7 @@ function stringifyChildXfrm(prefix: "wp" | "wpg", t: MediaDataTransformation): s
   const x = t.offset?.emus?.x ?? 0;
   const y = t.offset?.emus?.y ?? 0;
   const flipAttrs = (t.flipHorizontal ? ' flipH="1"' : "") + (t.flipVertical ? ' flipV="1"' : "");
-  const rotAttr = t.rotation !== undefined ? ` rot="${t.rotation}"` : "";
+  const rotAttr = t.rotation !== undefined ? ` rot="${emitAngle(t.rotation)}"` : "";
   return `<${prefix}:xfrm${flipAttrs}${rotAttr}><a:off x="${x}" y="${y}"/><a:ext cx="${t.emus.x}" cy="${t.emus.y}"/></${prefix}:xfrm>`;
 }
 

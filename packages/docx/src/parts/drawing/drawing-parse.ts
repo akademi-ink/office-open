@@ -843,6 +843,12 @@ function readDirectXfrmTransformation(el: Element): MediaDataTransformation {
     result.emus = { x: cx, y: cy };
     result.pixels = { x: convertEmuToPixels(cx), y: convertEmuToPixels(cy) };
   }
+  const flipH = attrBool(xfrm, "flipH");
+  const flipV = attrBool(xfrm, "flipV");
+  if (flipH !== undefined) result.flipHorizontal = flipH;
+  if (flipV !== undefined) result.flipVertical = flipV;
+  const rot = attrNum(xfrm, "rot");
+  if (rot !== undefined) result.rotation = parseAngle(rot);
   return result;
 }
 
@@ -986,6 +992,21 @@ function parseWpgGroupDrawing(
       ...(info.effectExtent ? { effectExtent: info.effectExtent } : {}),
     },
   };
+  // Group rotation/flip live on wpg:grpSpPr/a:xfrm (ST_Angle in 1/60000 deg) —
+  // degrees here, like a shape/picture transformation; stringify multiplies
+  // back.
+  const xfrm = findChild(grpSpPr, "a:xfrm");
+  if (xfrm) {
+    const transform = group.transformation as {
+      rotation?: number;
+      flipHorizontal?: boolean;
+      flipVertical?: boolean;
+    };
+    const rot = attrNum(xfrm, "rot");
+    if (rot !== undefined && rot !== 0) transform.rotation = parseAngle(rot);
+    if (attrBool(xfrm, "flipH") === true) transform.flipHorizontal = true;
+    if (attrBool(xfrm, "flipV") === true) transform.flipVertical = true;
+  }
   if (childOffsetX !== undefined) group.childOffsetX = childOffsetX;
   if (childOffsetY !== undefined) group.childOffsetY = childOffsetY;
   if (childExtentWidth !== undefined) group.childExtentWidth = childExtentWidth;

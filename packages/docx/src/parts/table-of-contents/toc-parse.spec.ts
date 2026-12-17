@@ -356,3 +356,24 @@ describe("stringifyTableOfContents dirty strategy", () => {
     expect(xml).toContain("<w:p/>");
   });
 });
+
+describe("round 3 — bare \\n switch", () => {
+  it("round-trips the flag-only omit-page-numbers switch", () => {
+    const opts: Record<string, unknown> = {};
+    parseTocFieldInstruction('TOC \\o "1-3" \\h \\n', opts);
+    expect(opts).toEqual({
+      headingStyleRange: "1-3",
+      hyperlink: true,
+      pageNumbersEntryLevelsRange: "",
+    });
+    const xml = stringifyTableOfContents(undefined, {
+      headingStyleRange: "1-3",
+      hyperlink: true,
+      pageNumbersEntryLevelsRange: "",
+    });
+    expect(xml).toContain('TOC \\h \\n \\o "1-3"');
+    const parsed: Record<string, unknown> = {};
+    parseTocFieldInstruction('TOC \\o "1-3" \\h \\n', parsed);
+    expect(parsed.pageNumbersEntryLevelsRange).toBe("");
+  });
+});
