@@ -484,6 +484,10 @@ function dedupeRevisionIds(xml: string): string {
   }
   if (!hasDup) return xml;
   const taken = new Set(seen);
+  // Reset the occurrence tracker: `seen` now holds every id from the
+  // detection pass, so the first replacement occurrence of each id must keep
+  // its original value and only later duplicates are renumbered.
+  seen.clear();
   return xml.replace(REVISION_ID_TAGS, (m, pre: string, id: string, post: string) => {
     const first = !seen.has(id);
     seen.add(id);

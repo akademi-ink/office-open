@@ -5,7 +5,7 @@
  *
  * @module
  */
-import { attr, attrBool, attrNum, children, findChild, textOf } from "@office-open/xml";
+import { attr, attrBool, attrNum, children, findChild } from "@office-open/xml";
 import type { Element } from "@office-open/xml";
 import type { RunPropertiesOptions } from "@parts/paragraph/run/properties";
 import { parseRunProperties } from "@parts/paragraph/run/run-parse";
@@ -106,9 +106,15 @@ export function parseSdtProperties(el: Element): SdtPropertiesOptions {
     const date = findChild(el, "w:date")!;
     const dateOpts: Record<string, unknown> = {};
     const dateFormat = findChild(date, "w:dateFormat");
-    if (dateFormat) dateOpts.dateFormat = textOf(dateFormat);
+    if (dateFormat) {
+      const val = attr(dateFormat, "w:val");
+      if (val !== undefined) dateOpts.dateFormat = val;
+    }
     const lid = findChild(date, "w:lid");
-    if (lid) dateOpts.languageId = textOf(lid);
+    if (lid) {
+      const val = attr(lid, "w:val");
+      if (val !== undefined) dateOpts.languageId = val;
+    }
     const storeMapped = findChild(date, "w:storeMappedDataAs");
     if (storeMapped) dateOpts.storeMappedDataAs = attr(storeMapped, "w:val");
     const calendar = findChild(date, "w:calendar");
