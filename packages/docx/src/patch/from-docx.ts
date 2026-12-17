@@ -7,6 +7,7 @@ import {
   appendRelationship,
   applyCorePropertiesOverride,
   createReplacer,
+  createTraverser,
   getNextRelationshipIndex,
   getReferencedMedia,
   nextNumericId,
@@ -354,6 +355,12 @@ export interface PatchDocumentOptions<T extends OutputType = OutputType> extends
   Patch
 > {
   keepOriginalStyles?: boolean;
+  /**
+   * Re-run the placeholder list until a pass makes no changes, so a patch
+   * whose replacement introduces another (earlier) placeholder is expanded.
+   * Default false: each placeholder key is applied once in entry order.
+   */
+  recursive?: boolean;
   /** Block-level content appended to the document body, before the final section break. */
   append?: SectionChild[];
   /**
@@ -411,9 +418,23 @@ export const patchDocument = async <T extends OutputType = OutputType>({
   sections,
   comments,
   keepOriginalStyles = true,
+  recursive = false,
   placeholderDelimiters = { end: "}}", start: "{{" } as const,
 }: PatchDocumentOptions<T>): Promise<OutputByType[T]> => {
   const zipContent = unzipSync(toUint8Array(data));
+  const { traverse: traversePatchParagraphs } = createTraverser(DOCX_NS);
+  const countOccurrences = (node: Element, text: string): number => {
+    if (!text) return 0;
+    let count = 0;
+    for (const paragraph of traversePatchParagraphs(node)) {
+      let index = paragraph.text.indexOf(text);
+      while (index !== -1) {
+        count += 1;
+        index = paragraph.text.indexOf(text, index + text.length);
+      }
+    }
+    return count;
+  };
   const contexts = new Map<string, BodyContext>();
   const media = new Media<MediaData>();
   const file = { media } as BodyContext["file"];
@@ -515,8 +536,11 @@ export const patchDocument = async <T extends OutputType = OutputType>({
         }
       }
 
-      for (const { find: patchText, patch: patchValue } of entries) {
-        while (true) {
+      const applyEntry = (patchText: string, patchValue: Patch): boolean => {
+        let previousCount = countOccurrences(json, patchText);
+        if (previousCount === 0) return false;
+        let changed = false;
+        while (previousCount > 0) {
           const { didFindOccurrence } = docxReplacer({
             context,
             json,
@@ -524,9 +548,33 @@ export const patchDocument = async <T extends OutputType = OutputType>({
             patch: patchValue,
             patchText,
           });
-          if (!didFindOccurrence) {
-            break;
+          if (!didFindOccurrence) break;
+          changed = true;
+          const nextCount = countOccurrences(json, patchText);
+          // A replacement that re-introduces its own placeholder would loop
+          // forever; treat it as one replacement and let the literal text stay.
+          if (nextCount >= previousCount) break;
+          previousCount = nextCount;
+        }
+        return changed;
+      };
+
+      if (!recursive) {
+        for (const { find: patchText, patch: patchValue } of entries) {
+          applyEntry(patchText, patchValue);
+        }
+      } else {
+        // Repeat the full entry list (one pass per possible chain step) so a
+        // replacement that introduces a placeholder whose entry already ran
+        // still gets expanded. Self-referential keys stop inside applyEntry;
+        // the finite pass cap also bounds cross-key cycles (A -> B -> A).
+        const maxPasses = Math.max(1, entries.length + 1);
+        for (let pass = 0; pass < maxPasses; pass += 1) {
+          let changed = false;
+          for (const { find: patchText, patch: patchValue } of entries) {
+            if (applyEntry(patchText, patchValue)) changed = true;
           }
+          if (!changed) break;
         }
       }
 

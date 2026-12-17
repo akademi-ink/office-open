@@ -135,6 +135,13 @@ export interface DocumentOptions extends CorePropertiesOptions {
   /** Content types from [Content_Types].xml (parse path only) */
   contentTypes?: ContentTypesInput;
   /**
+   * Internal generation hint. Set when a source-less compile supplies a
+   * synthesized `contentTypes` table only to stamp a package variant's main
+   * document type; keeps fresh-compile defaults (e.g. the built-in bullet
+   * numbering definition) active despite the table being present.
+   */
+  freshCompile?: boolean;
+  /**
    * Source parts generate() does not rebuild (word/theme/*, customXml/*,
    * unknown extension parts), carried verbatim with bytes and content-type
    * intact; compiler-rebuilt paths win over the passthrough copy. Round-trip

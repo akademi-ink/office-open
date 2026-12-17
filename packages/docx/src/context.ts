@@ -253,11 +253,15 @@ export class DocxWriteContext implements WriteContext {
   constructor(options: DocumentOptions) {
     this._options = options;
 
+    // Fresh compile ships Word's default bullet list; a round-tripped
+    // numbering part is emitted exactly as parsed (an empty shell included).
+    // A source-less variant compile supplies a synthesized contentTypes table
+    // only to stamp its main-part type, and marks itself freshCompile so the
+    // fresh defaults stay active.
+    const freshCompile = options.freshCompile ?? !options.contentTypes;
     this.numbering = new Numbering(
       options.numbering ? options.numbering : { abstractNumberings: [] },
-      // Fresh compile ships Word's default bullet list; a round-tripped
-      // numbering part is emitted exactly as parsed (an empty shell included).
-      !options.contentTypes,
+      freshCompile,
     );
 
     this.comments = {
@@ -386,14 +390,14 @@ export class DocxWriteContext implements WriteContext {
     // them. Fresh compile (no contentTypes) always emits both.
     const sourceOverrides = options.contentTypes?.overrides ?? [];
     this._hasFootnotes =
-      !options.contentTypes || sourceOverrides.some((o) => o.partName === "/word/footnotes.xml");
+      freshCompile || sourceOverrides.some((o) => o.partName === "/word/footnotes.xml");
     this._hasEndnotes =
-      !options.contentTypes || sourceOverrides.some((o) => o.partName === "/word/endnotes.xml");
+      freshCompile || sourceOverrides.some((o) => o.partName === "/word/endnotes.xml");
     // Numbering follows the source [Content_Types] on round-trip — the part is
     // optional, and emitting it without a matching Override is an OPC violation.
     // Fresh compile always emits it (Word ships a default bullet list).
     this._hasNumbering =
-      !options.contentTypes || sourceOverrides.some((o) => o.partName === "/word/numbering.xml");
+      freshCompile || sourceOverrides.some((o) => o.partName === "/word/numbering.xml");
 
     this.addDefaultRelationships();
 
