@@ -29,6 +29,7 @@ import type {
 } from "@parts/paragraph/run";
 import { parsePict } from "@parts/pict";
 import type { PictOptions } from "@parts/pict";
+import { parseBorderSide } from "@shared/border";
 import { parseShading } from "@shared/shading";
 
 import type { DocxReadContext } from "../../../context";
@@ -95,30 +96,19 @@ export function parseRunProperties(el: Element): RunPropertiesOptions {
           const cstheme = attr(child, "w:cstheme");
           const hint = attr(child, "w:hint");
 
-          if (
-            ascii &&
-            !eastAsia &&
-            !hAnsi &&
-            !complexScript &&
-            !asciiTheme &&
-            !eastAsiaTheme &&
-            !hAnsiTheme &&
-            !cstheme
-          ) {
-            opts.font = hint ? { name: ascii, hint } : ascii;
-          } else {
-            const fontObj: Record<string, string | undefined> = {};
-            if (ascii) fontObj.ascii = ascii;
-            if (eastAsia) fontObj.eastAsia = eastAsia;
-            if (hAnsi) fontObj.hAnsi = hAnsi;
-            if (complexScript) fontObj.complexScript = complexScript;
-            if (asciiTheme) fontObj.asciiTheme = asciiTheme;
-            if (eastAsiaTheme) fontObj.eastAsiaTheme = eastAsiaTheme;
-            if (hAnsiTheme) fontObj.hAnsiTheme = hAnsiTheme;
-            if (cstheme) fontObj.complexScriptTheme = cstheme;
-            if (hint) fontObj.hint = hint;
-            opts.font = fontObj;
-          }
+          // Preserve the exact subset of script slots the source declared:
+          // a single w:ascii must not round-trip as all four slots.
+          const fontObj: Record<string, string | undefined> = {};
+          if (ascii) fontObj.ascii = ascii;
+          if (eastAsia) fontObj.eastAsia = eastAsia;
+          if (hAnsi) fontObj.hAnsi = hAnsi;
+          if (complexScript) fontObj.complexScript = complexScript;
+          if (asciiTheme) fontObj.asciiTheme = asciiTheme;
+          if (eastAsiaTheme) fontObj.eastAsiaTheme = eastAsiaTheme;
+          if (hAnsiTheme) fontObj.hAnsiTheme = hAnsiTheme;
+          if (cstheme) fontObj.complexScriptTheme = cstheme;
+          if (hint) fontObj.hint = hint;
+          opts.font = fontObj;
           break;
         }
         case "w:b":
@@ -306,20 +296,7 @@ export function parseRunProperties(el: Element): RunPropertiesOptions {
  * Parse a w:bdr element into BorderOptions.
  */
 export function parseBorder(el: Element): Record<string, unknown> {
-  const opts: Record<string, unknown> = {};
-  const style = attr(el, "w:val");
-  if (style) opts.style = style;
-  const color = colorAttr(el, "w:color");
-  if (color) opts.color = color;
-  const size = attrNum(el, "w:sz");
-  if (size !== undefined) opts.size = size;
-  const space = attrNum(el, "w:space");
-  if (space !== undefined) opts.space = space;
-  const shadow = attrBool(el, "w:shadow");
-  if (shadow !== undefined) opts.shadow = shadow;
-  const frame = attrBool(el, "w:frame");
-  if (frame !== undefined) opts.frame = frame;
-  return opts;
+  return (parseBorderSide(el) as Record<string, unknown> | undefined) ?? {};
 }
 
 /**

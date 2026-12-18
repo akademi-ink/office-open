@@ -11,6 +11,7 @@ import {
   RELATIONSHIP_TYPES,
   Relationships,
   buildRootRelationships,
+  decodePartPath,
   type RelationshipType,
 } from "@office-open/core";
 import { ChartCollection } from "@office-open/core/chart";
@@ -90,6 +91,9 @@ interface DocumentTreeScan {
   maxRangeId: number;
   maxMoveRunId: number;
   hasCommentSugar: boolean;
+  hasFootnoteReference: boolean;
+  hasEndnoteReference: boolean;
+  hasNumberingReference: boolean;
 }
 
 function scanDocumentTree(value: unknown, acc: DocumentTreeScan): void {
@@ -106,9 +110,29 @@ function scanDocumentTree(value: unknown, acc: DocumentTreeScan): void {
   const moveRun = obj.movedFrom ?? obj.movedTo;
   if (isNumericIdMarker(moveRun) && moveRun.id > acc.maxMoveRunId) acc.maxMoveRunId = moveRun.id;
   if (typeof obj.comment === "object" && obj.comment !== null) acc.hasCommentSugar = true;
+  if (obj.footnoteReference != null && obj.footnoteReference !== false)
+    acc.hasFootnoteReference = true;
+  if (obj.endnoteReference != null && obj.endnoteReference !== false)
+    acc.hasEndnoteReference = true;
+  if (
+    (obj.numbering != null && obj.numbering !== false) ||
+    (typeof obj.bullet === "object" && obj.bullet !== null)
+  ) {
+    acc.hasNumberingReference = true;
+  }
   // for...in walks own enumerable keys without allocating a keys array (options
   // trees are JSON literals / class instances whose methods are non-enumerable).
   for (const key in obj) scanDocumentTree(obj[key], acc);
+}
+
+/** Canonical comparison for sharing a header/footer part between slots. */
+function sameHeaderFooterContent(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a === b) return true;
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
 }
 
 /** Interface for document view wrappers — provides relationships access. */
@@ -269,8 +293,16 @@ export class DocxWriteContext implements WriteContext {
       entries: [],
       nextId: maxCommentId(options.comments) + 1,
     };
-    const scan: DocumentTreeScan = { maxRangeId: -1, maxMoveRunId: -1, hasCommentSugar: false };
+    const scan: DocumentTreeScan = {
+      maxRangeId: -1,
+      maxMoveRunId: -1,
+      hasCommentSugar: false,
+      hasFootnoteReference: false,
+      hasEndnoteReference: false,
+      hasNumberingReference: false,
+    };
     scanDocumentTree(options.sections, scan);
+    scanDocumentTree(options.styles, scan);
     this._hasCommentSugar = scan.hasCommentSugar;
     this.markupIds = {
       rangeNext: scan.maxRangeId + 1,
@@ -389,15 +421,37 @@ export class DocxWriteContext implements WriteContext {
     // round-tripped package only carries these parts when the source declared
     // them. Fresh compile (no contentTypes) always emits both.
     const sourceOverrides = options.contentTypes?.overrides ?? [];
+    const hasFootnoteModel =
+      (options.footnotes?.length ?? 0) > 0 ||
+      options.footnoteSeparators !== undefined ||
+      scan.hasFootnoteReference;
+    const hasEndnoteModel =
+      (options.endnotes?.length ?? 0) > 0 ||
+      options.endnoteSeparators !== undefined ||
+      scan.hasEndnoteReference;
+    const hasNumberingModel =
+      (options.numbering?.abstractNumberings?.length ?? 0) > 0 ||
+      (options.numbering?.numPicBullets?.length ?? 0) > 0 ||
+      options.numbering?.numIdMacAtCleanup !== undefined ||
+      this.numbering.concreteNumbering.length > 0 ||
+      scan.hasNumberingReference;
     this._hasFootnotes =
-      freshCompile || sourceOverrides.some((o) => o.partName === "/word/footnotes.xml");
+      freshCompile ||
+      sourceOverrides.some((o) => o.partName === "/word/footnotes.xml") ||
+      hasFootnoteModel;
     this._hasEndnotes =
-      freshCompile || sourceOverrides.some((o) => o.partName === "/word/endnotes.xml");
+      freshCompile ||
+      sourceOverrides.some((o) => o.partName === "/word/endnotes.xml") ||
+      hasEndnoteModel;
     // Numbering follows the source [Content_Types] on round-trip — the part is
     // optional, and emitting it without a matching Override is an OPC violation.
-    // Fresh compile always emits it (Word ships a default bullet list).
+    // Fresh compile always emits it (Word ships a default bullet list). New
+    // model content (numbering definitions or body references) must also open
+    // the part even when the source package carried none.
     this._hasNumbering =
-      freshCompile || sourceOverrides.some((o) => o.partName === "/word/numbering.xml");
+      freshCompile ||
+      sourceOverrides.some((o) => o.partName === "/word/numbering.xml") ||
+      hasNumberingModel;
 
     this.addDefaultRelationships();
 
@@ -506,6 +560,18 @@ export class DocxWriteContext implements WriteContext {
   }
 
   private createHeader(header: SectionChild[], partName?: string): HeaderFooterEntry {
+    // A shared source header part referenced by two section slots is one OPC
+    // part/relationship, not two entries emitting duplicate ids and then
+    // overwriting the same word/headerN.xml at compile time. Reuse the entry
+    // when content matches; when the same pinned name now carries different
+    // content, drop the pin so a distinct part is allocated below.
+    if (partName) {
+      const existing = this._headers.find((e) => e.partName === partName);
+      if (existing) {
+        if (sameHeaderFooterContent(existing.children, header)) return existing;
+        partName = undefined;
+      }
+    }
     const referenceId = this.headerFooterReferenceId(partName, RELATIONSHIP_TYPES.header);
     const entry: HeaderFooterEntry = {
       children: header,
@@ -517,6 +583,13 @@ export class DocxWriteContext implements WriteContext {
   }
 
   private createFooter(footer: SectionChild[], partName?: string): HeaderFooterEntry {
+    if (partName) {
+      const existing = this._footers.find((e) => e.partName === partName);
+      if (existing) {
+        if (sameHeaderFooterContent(existing.children, footer)) return existing;
+        partName = undefined;
+      }
+    }
     const referenceId = this.headerFooterReferenceId(partName, RELATIONSHIP_TYPES.footer);
     const entry: HeaderFooterEntry = {
       children: footer,
@@ -715,18 +788,30 @@ export class DocxReadContext implements ReadContext {
     const partMedia = this.docx.partRefs.partMedia.get(this.currentPart);
     if (partMedia) {
       const media = partMedia.get(rId);
-      if (media) return media;
+      if (media) return this.normalizePartLookup(media);
     }
-    return (
+    return this.normalizePartLookup(
       this.docx.partRefs.headers.get(rId) ??
-      this.docx.partRefs.footers.get(rId) ??
-      this.docx.partRefs.media.get(rId) ??
-      this.docx.partRefs.charts.get(rId) ??
-      this.docx.partRefs.diagramData.get(rId) ??
-      this.docx.partRefs.afChunks.get(rId) ??
-      this.docx.partRefs.subDocs.get(rId) ??
-      this.docx.partRefs.hyperlinks.get(rId)
+        this.docx.partRefs.footers.get(rId) ??
+        this.docx.partRefs.media.get(rId) ??
+        this.docx.partRefs.charts.get(rId) ??
+        this.docx.partRefs.chartEx?.get(rId) ??
+        this.docx.partRefs.diagramData.get(rId) ??
+        this.docx.partRefs.afChunks.get(rId) ??
+        this.docx.partRefs.subDocs.get(rId) ??
+        this.docx.partRefs.hyperlinks.get(rId),
     );
+  }
+
+  /** Resolve a stored relationship path against the archive with a
+   *  percent-decoded fallback for URI-escaped Targets whose ZIP item name is
+   *  the decoded path (and vice versa). */
+  private normalizePartLookup(path: string | undefined): string | undefined {
+    if (!path) return path;
+    const doc = this.docx?.doc;
+    if (!doc || typeof doc.has !== "function" || doc.has(path)) return path;
+    const decoded = decodePartPath(path);
+    return decoded !== path && doc.has(decoded) ? decoded : path;
   }
 
   /** Relationship kind of an OLE embedding rId in the current part

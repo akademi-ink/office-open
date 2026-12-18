@@ -247,6 +247,7 @@ function numPrStr(
   indentLevel: number | undefined,
   numberingChange?: { original: string; id: string; author: string; date?: string },
   insertion?: NumberingInsertionOptions,
+  rawNumberId = false,
 ): string {
   // numberId undefined → a track-change-only numPr: just the revision
   // markers, no w:ilvl/w:numId (the numbering inherits from the style chain).
@@ -256,7 +257,10 @@ function numPrStr(
   if (numberId === undefined) {
     parts = [];
   } else {
-    const idVal = typeof numberId === "string" ? `{${numberId}}` : numberId;
+    const idVal =
+      typeof numberId === "string" && !rawNumberId
+        ? `{${numberId}}`
+        : escapeXml(String(numberId));
     parts =
       indentLevel === undefined
         ? [`<w:numId w:val="${idVal}"/>`]
@@ -264,18 +268,24 @@ function numPrStr(
   }
   if (numberingChange) {
     const a = attrsRaw({
-      "w:original": numberingChange.original,
-      "w:id": numberingChange.id,
+      "w:original": escapeXml(numberingChange.original),
+      "w:id": escapeXml(String(numberingChange.id)),
       "w:author": escapeXml(numberingChange.author),
-      "w:date": numberingChange.date !== undefined ? escapeXml(numberingChange.date) : undefined,
+      "w:date":
+        numberingChange.date !== undefined && numberingChange.date !== null && numberingChange.date !== ""
+          ? escapeXml(numberingChange.date)
+          : undefined,
     });
     parts.push(`<w:numberingChange${a}/>`);
   }
   if (insertion) {
     const a = attrsRaw({
-      "w:id": insertion.id,
+      "w:id": insertion.id !== undefined ? escapeXml(String(insertion.id)) : undefined,
       "w:author": escapeXml(insertion.author),
-      "w:date": insertion.date !== undefined ? escapeXml(insertion.date) : undefined,
+      "w:date":
+        insertion.date !== undefined && insertion.date !== null && insertion.date !== ""
+          ? escapeXml(insertion.date)
+          : undefined,
     });
     parts.push(`<w:ins${a}/>`);
   }
@@ -300,26 +310,28 @@ function colorStr(colorOrOptions: string | ColorOptions): string {
 
 function runFontsStr(nameOrAttrs: string | FontProperties, hint?: string): string {
   if (typeof nameOrAttrs === "string") {
+    // Authoring shorthand: ascii + hAnsi (Word's convention — hAnsi defaults
+    // to the ASCII font); do not fabricate complex-script/eastAsian slots.
+    const name = escapeXml(nameOrAttrs);
     const a = attrsRaw({
-      "w:ascii": nameOrAttrs,
-      "w:cs": nameOrAttrs,
-      "w:eastAsia": nameOrAttrs,
-      "w:hAnsi": nameOrAttrs,
-      "w:hint": hint,
+      "w:ascii": name,
+      "w:hAnsi": name,
+      "w:hint": hint !== undefined ? escapeXml(hint) : undefined,
     });
     return `<w:rFonts${a}/>`;
   }
   const attrs = nameOrAttrs;
+  // Escape every font slot: aliases/source names can carry `&`, quotes, etc.
   const a = attrsRaw({
-    "w:ascii": attrs.ascii,
+    "w:ascii": attrs.ascii !== undefined ? escapeXml(attrs.ascii) : undefined,
     "w:asciiTheme": attrs.asciiTheme,
-    "w:cs": attrs.complexScript,
+    "w:cs": attrs.complexScript !== undefined ? escapeXml(attrs.complexScript) : undefined,
     "w:cstheme": attrs.complexScriptTheme,
-    "w:eastAsia": attrs.eastAsia,
+    "w:eastAsia": attrs.eastAsia !== undefined ? escapeXml(attrs.eastAsia) : undefined,
     "w:eastAsiaTheme": attrs.eastAsiaTheme,
-    "w:hAnsi": attrs.hAnsi,
+    "w:hAnsi": attrs.hAnsi !== undefined ? escapeXml(attrs.hAnsi) : undefined,
     "w:hAnsiTheme": attrs.hAnsiTheme,
-    "w:hint": attrs.hint,
+    "w:hint": attrs.hint !== undefined ? escapeXml(attrs.hint) : undefined,
   });
   return `<w:rFonts${a}/>`;
 }
@@ -427,6 +439,17 @@ export function stringifyParagraphProperties(
         undefined,
         options.numbering.numberingChange,
         options.numbering.insertion,
+      );
+    } else if ("rawNumId" in options.numbering) {
+      // Unresolved source numId: emit the literal value verbatim instead of
+      // resolving a reference-instance placeholder (which would inject bullet
+      // numbering the source never had).
+      s += numPrStr(
+        options.numbering.rawNumId,
+        options.numbering.level,
+        options.numbering.numberingChange,
+        options.numbering.insertion,
+        true,
       );
     } else {
       (numberingReferences ??= []).push({
@@ -551,18 +574,41 @@ export function stringifyParagraphProperties(
   if (options.run) {
     const inner = stringifyRunPropertiesInner(options.run);
     const runOpts = options.run as ParagraphRunPropertiesOptions;
-    if (inner !== undefined || runOpts.insertion || runOpts.deletion || runOpts.emptyProperties) {
+    if (
+      inner !== undefined ||
+      runOpts.insertion ||
+      runOpts.deletion ||
+      runOpts.moveFrom ||
+      runOpts.moveTo ||
+      runOpts.emptyProperties
+    ) {
       const extra: string[] = [];
       if (runOpts.insertion) {
         const { id, author, date } = runOpts.insertion;
+        const dateAttr = date !== undefined && date !== null && date !== "" ? ` w:date="${escapeXml(date)}"` : "";
         extra.push(
-          `<w:ins w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(author)}" w:date="${date}"/>`,
+          `<w:ins w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(author)}"${dateAttr}/>`,
         );
       }
       if (runOpts.deletion) {
         const { id, author, date } = runOpts.deletion;
+        const dateAttr = date !== undefined && date !== null && date !== "" ? ` w:date="${escapeXml(date)}"` : "";
         extra.push(
-          `<w:del w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(author)}" w:date="${date}"/>`,
+          `<w:del w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(author)}"${dateAttr}/>`,
+        );
+      }
+      if (runOpts.moveFrom) {
+        const { id, author, date } = runOpts.moveFrom;
+        const dateAttr = date !== undefined && date !== null && date !== "" ? ` w:date="${escapeXml(date)}"` : "";
+        extra.push(
+          `<w:moveFrom w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(author)}"${dateAttr}/>`,
+        );
+      }
+      if (runOpts.moveTo) {
+        const { id, author, date } = runOpts.moveTo;
+        const dateAttr = date !== undefined && date !== null && date !== "" ? ` w:date="${escapeXml(date)}"` : "";
+        extra.push(
+          `<w:moveTo w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(author)}"${dateAttr}/>`,
         );
       }
       // CT_ParaRPr sequence: ins/del/moveFrom/moveTo lead, then EG_RPrBase.
@@ -595,7 +641,9 @@ export function stringifyParagraphProperties(
       { ...originalProps, includeIfEmpty: true },
       rev.sectionPropertiesXml,
     );
-    s += `<w:pPrChange w:author="${escapeXml(rev.author)}" w:date="${rev.date}" w:id="${rev.id ?? autoRevisionId()}">${inner.xml ?? "<w:pPr/>"}</w:pPrChange>`;
+    const revDateAttr =
+      rev.date !== undefined && rev.date !== null && rev.date !== "" ? ` w:date="${escapeXml(rev.date)}"` : "";
+    s += `<w:pPrChange w:author="${escapeXml(rev.author)}"${revDateAttr} w:id="${rev.id ?? autoRevisionId()}">${inner.xml ?? "<w:pPr/>"}</w:pPrChange>`;
   }
 
   const body = s;
@@ -755,7 +803,9 @@ export function stringifyRunPropertiesInner(opts?: RunPropertiesOptions): string
     const rev = opts.revision as RunPropertiesChangeOptions;
     const { author: _a, date: _d, id: _i, ...originalProps } = rev;
     const inner = stringifyRunPropertiesInner(originalProps as RunPropertiesOptions);
-    s += `<w:rPrChange w:author="${escapeXml(rev.author)}" w:date="${rev.date}" w:id="${rev.id ?? autoRevisionId()}"><w:rPr>${inner ?? ""}</w:rPr></w:rPrChange>`;
+    const revDateAttr =
+      rev.date !== undefined && rev.date !== null && rev.date !== "" ? ` w:date="${escapeXml(rev.date)}"` : "";
+    s += `<w:rPrChange w:author="${escapeXml(rev.author)}"${revDateAttr} w:id="${rev.id ?? autoRevisionId()}"><w:rPr>${inner ?? ""}</w:rPr></w:rPrChange>`;
   }
 
   // w14:* text effects — typed effects first, then the residual raw children

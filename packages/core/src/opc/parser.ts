@@ -1,7 +1,6 @@
 import { parse, stringify } from "@office-open/xml";
 import type { Element, ParseOptions } from "@office-open/xml";
 import {
-  unzipSync,
   zipSync,
   strFromU8,
   strToU8,
@@ -10,7 +9,6 @@ import {
   type Zippable,
 } from "fflate";
 
-import { toUint8ArrayAsync } from "../util/data-type";
 import { blobSource, type ByteSource } from "./byte-source";
 import { assertNotEncryptedContainer } from "./encryption";
 import { stripOversizedGfxdata } from "./gfxdata";
@@ -68,15 +66,12 @@ export class ParsedArchive {
     let entries: ZipEntryMeta[];
     try {
       entries = readCentralDirectory(data);
-    } catch {
-      // Non-classic ZIP variant (zip64, exotic layouts) or not an archive at
-      // all: fall back to fflate's eager full read, the reference
-      // implementation — it throws on unreadable input, as before.
-      const eager = unzipSync(data);
-      for (const [name, bytes] of Object.entries(eager)) this.parts.set(name, bytes);
-      this.index = new Map();
-      this.order = Object.keys(eager);
-      return;
+    } catch (err) {
+      // No unguarded eager fallback: fflate's unzipSync would accept archives
+      // the strict EOCD/central-directory admission rejected (fake EOCD in a
+      // comment, out-of-bounds directory, truncated headers). Surface the
+      // structural error instead of bypassing the parser's invariant.
+      throw err instanceof Error ? err : new Error(String(err));
     }
     this.index = new Map(entries.map((e) => [e.name, e]));
     this.order = entries.map((e) => e.name);
@@ -96,10 +91,10 @@ export class ParsedArchive {
     let entries: ZipEntryMeta[];
     try {
       entries = await readCentralDirectoryAsync(source);
-    } catch {
-      // zip64 or an exotic layout — the eager full read is the reference
-      // behavior (it throws on unreadable input, as before).
-      return new ParsedArchive(await toUint8ArrayAsync(data));
+    } catch (err) {
+      // Same strict invariant as the sync constructor — never re-enter via an
+      // eager unzipSync fallback that could admit a rejected archive.
+      throw err instanceof Error ? err : new Error(String(err));
     }
     // Object.create skips the constructor (a Blob-backed archive holds a
     // ByteSource, not bytes), so the private state is assigned here — inside
@@ -194,7 +189,14 @@ export class ParsedArchive {
   /** Remove a part. Returns true if it existed. */
   public remove(path: string): boolean {
     this.wrapperCache.delete(path);
-    return this.modified.delete(path) || this.parts.delete(path) || this.index.delete(path);
+    const removed =
+      this.modified.delete(path) || this.parts.delete(path) || this.index.delete(path);
+    // Keep every backing map and the directory order consistent — a stale
+    // order entry would keep showing up in keys() after removal.
+    for (const map of [this.modified, this.parts, this.index]) map.delete(path);
+    const orderIndex = this.order.indexOf(path);
+    if (orderIndex !== -1) this.order.splice(orderIndex, 1);
+    return removed;
   }
 
   /** Check if a part exists. */

@@ -86,6 +86,15 @@ export const HEADER_NAMESPACES: DocumentAttributeNamespace[] = [
  * @internal
  */
 export const FOOTER_NAMESPACES: DocumentAttributeNamespace[] = [
+  "cx",
+  "cx1",
+  "cx2",
+  "cx3",
+  "cx4",
+  "cx5",
+  "cx6",
+  "cx7",
+  "cx8",
   "m",
   "mc",
   "o",
@@ -95,6 +104,8 @@ export const FOOTER_NAMESPACES: DocumentAttributeNamespace[] = [
   "w10",
   "w14",
   "w15",
+  "w16cid",
+  "w16se",
   "wne",
   "wp",
   "wp14",

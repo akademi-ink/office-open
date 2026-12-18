@@ -14,6 +14,17 @@ const ENTITY_PATTERN = /&(?:amp|lt|gt|quot|apos|#x[0-9a-fA-F]+|#[0-9]+);/g;
 // `text.trim().length > 0` without allocating the trimmed copy.
 const HAS_CONTENT = /\S/;
 
+/** Attribute local names whose value is a space-separated set of QNames or
+ *  namespace prefixes (ISO/IEC 29500 MCE + extension attributes). */
+const QNAME_VALUE_ATTRS = new Set([
+  "Ignorable",
+  "Requires",
+  "ProcessContent",
+  "PreserveAttributes",
+  "PreserveElements",
+  "MustUnderstand",
+]);
+
 export function unescapeXml(str: string): string {
   // Fast path: entities all start with '&', and OOXML parts overwhelmingly
   // contain none (a 63 MB worksheet measured zero occurrences). The regex
@@ -26,8 +37,32 @@ export function unescapeXml(str: string): string {
     const body = match.slice(2, -1);
     const code =
       body[0] === "x" || body[0] === "X" ? parseInt(body.slice(1), 16) : parseInt(body, 10);
-    return Number.isFinite(code) && code >= 0 ? String.fromCodePoint(code) : match;
+    // A numeric reference outside the Unicode scalar range (or a surrogate
+    // half/illegal XML 1.0 control) must not reach String.fromCodePoint —
+    // keep the source text intact instead of throwing RangeError during parse.
+    if (
+      !Number.isFinite(code) ||
+      code < 0 ||
+      code > 0x10ffff ||
+      (code >= 0xd800 && code <= 0xdfff) ||
+      !isXml10Char(code)
+    ) {
+      return match;
+    }
+    return String.fromCodePoint(code);
   });
+}
+
+/** XML 1.0 Char production: #x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]. */
+function isXml10Char(code: number): boolean {
+  return (
+    code === 0x9 ||
+    code === 0xa ||
+    code === 0xd ||
+    (code >= 0x20 && code <= 0xd7ff) ||
+    (code >= 0xe000 && code <= 0xfffd) ||
+    (code >= 0x10000 && code <= 0x10ffff)
+  );
 }
 
 export function nativeTypeValue(value: string): string | number | boolean {
@@ -347,6 +382,30 @@ export function parse(xmlString: string, options?: ParseOptions): Element {
             if (attrValue !== undefined) attrs[renamed] = attrValue;
             delete attrs[key];
           }
+        }
+        // QName-valued attributes (MCE `mc:Ignorable` prefix lists and
+        // `Requires`, plus ProcessContent/Preserve* QName lists) carry source
+        // prefixes that must follow the same URI map as element/attribute
+        // names — otherwise rewriting `xmlns:ns0` to `xmlns:w` leaves the
+        // declaration list pointing at a vanished prefix.
+        for (const key of Object.keys(attrs)) {
+          if (key === "xmlns" || key.startsWith("xmlns:")) continue;
+          const local = key.slice(key.lastIndexOf(":") + 1);
+          if (!QNAME_VALUE_ATTRS.has(local)) continue;
+          const raw = attrs[key];
+          if (typeof raw !== "string") continue;
+          const rewritten = raw.replace(/[^\s]+/g, (token) => {
+            const colon = token.indexOf(":");
+            if (colon > 0) {
+              const p = token.slice(0, colon);
+              const c = nsPrefixes.get(p);
+              if (c === undefined || c === p) return token;
+              return c === "" ? token.slice(colon + 1) : c + token.slice(colon);
+            }
+            const c = nsPrefixes.get(token);
+            return c !== undefined && c !== token ? c : token;
+          });
+          if (rewritten !== raw) attrs[key] = rewritten;
         }
       }
     }

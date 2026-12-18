@@ -9,13 +9,16 @@ import { attr, attrBool, attrNum, children, findChild } from "@office-open/xml";
 import type { Element } from "@office-open/xml";
 import type { RunPropertiesOptions } from "@parts/paragraph/run/properties";
 import { parseRunProperties } from "@parts/paragraph/run/run-parse";
-import type {
-  SdtPropertiesOptions,
-  SdtListItem,
-  SdtDateOptions,
-  SdtTextOptions,
-  SdtComboBoxOptions,
-  SdtDropDownListOptions,
+import {
+  SDT_CHECKBOX_CHECKED,
+  SDT_CHECKBOX_UNCHECKED,
+  normalizeSdtCheckboxState,
+  type SdtPropertiesOptions,
+  type SdtListItem,
+  type SdtDateOptions,
+  type SdtTextOptions,
+  type SdtComboBoxOptions,
+  type SdtDropDownListOptions,
 } from "@parts/table-of-contents";
 
 import type { DocxReadContext } from "../../context";
@@ -157,7 +160,8 @@ export function parseSdtProperties(el: Element): SdtPropertiesOptions {
     if (gallery) dpObj.gallery = attr(gallery, "w:val");
     const category = findChild(dp, "w:docPartCategory");
     if (category) dpObj.category = attr(category, "w:val");
-    if (findChild(dp, "w:docPartUnique")) dpObj.unique = true;
+    const uniqueEl = findChild(dp, "w:docPartUnique");
+    if (uniqueEl) dpObj.unique = attrBool(uniqueEl, "w:val") ?? true;
     opts.docPartObj = dpObj;
   } else if (findChild(el, "w:docPartList")) {
     const dp = findChild(el, "w:docPartList")!;
@@ -166,7 +170,8 @@ export function parseSdtProperties(el: Element): SdtPropertiesOptions {
     if (gallery) dpObj.gallery = attr(gallery, "w:val");
     const category = findChild(dp, "w:docPartCategory");
     if (category) dpObj.category = attr(category, "w:val");
-    if (findChild(dp, "w:docPartUnique")) dpObj.unique = true;
+    const uniqueEl = findChild(dp, "w:docPartUnique");
+    if (uniqueEl) dpObj.unique = attrBool(uniqueEl, "w:val") ?? true;
     opts.docPartList = dpObj;
   } else if (findChild(el, "w14:checkbox")) {
     const cb = findChild(el, "w14:checkbox")!;
@@ -175,16 +180,22 @@ export function parseSdtProperties(el: Element): SdtPropertiesOptions {
     if (checked) cbObj.checked = attrBool(checked, "w14:val") ?? true;
     const checkedState = findChild(cb, "w14:checkedState");
     if (checkedState)
-      cbObj.checkedState = {
-        val: attr(checkedState, "w14:val") ?? "",
-        font: attr(checkedState, "w14:font"),
-      };
+      cbObj.checkedState = normalizeSdtCheckboxState(
+        {
+          val: attr(checkedState, "w14:val") ?? "",
+          font: attr(checkedState, "w14:font"),
+        },
+        SDT_CHECKBOX_CHECKED,
+      );
     const uncheckedState = findChild(cb, "w14:uncheckedState");
     if (uncheckedState)
-      cbObj.uncheckedState = {
-        val: attr(uncheckedState, "w14:val") ?? "",
-        font: attr(uncheckedState, "w14:font"),
-      };
+      cbObj.uncheckedState = normalizeSdtCheckboxState(
+        {
+          val: attr(uncheckedState, "w14:val") ?? "",
+          font: attr(uncheckedState, "w14:font"),
+        },
+        SDT_CHECKBOX_UNCHECKED,
+      );
     opts.checkbox = cbObj;
   } else if (findChild(el, "w14:entityPicker")) {
     opts.entityPicker = true;

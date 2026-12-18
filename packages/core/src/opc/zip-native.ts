@@ -397,23 +397,65 @@ export interface ZipEntryMeta {
   dataStart: number;
 }
 
-/** Locate the End-of-Central-Directory record (within a 64 KB comment window). */
+/** True when a classic ZIP EOCD candidate at `offset` ends exactly at
+ *  `end` (its comment length covers every remaining byte). */
+function eocdEndsAt(view: Uint8Array, offset: number, end: number): boolean {
+  return offset + 22 <= end && offset + 22 + rU16(view, offset + 20) === end;
+}
+
+/** Locate the End-of-Central-Directory record (within a 64 KB comment window).
+ *  Every candidate must satisfy the exact comment-to-EOF invariant, so a fake
+ *  EOCD embedded in archive bytes/comment cannot shadow the real directory;
+ *  duplicate candidates or an EOCD signature inside the comment are rejected
+ *  with the same invariant the archive admission gate enforces. */
 function findEocd(b: Uint8Array): number {
   const min = Math.max(0, b.length - 65557); // 22-byte EOCD + up to 65535-byte comment
-  for (let i = b.length - 22; i >= min; i--) {
-    if (rU32(b, i) === EOCD_MAGIC) return i;
+  let found = -1;
+  for (let i = min; i <= b.length - 22; i++) {
+    if (rU32(b, i) !== EOCD_MAGIC) continue;
+    if (!eocdEndsAt(b, i, b.length)) continue;
+    if (found !== -1) throw new Error("ZIP archive contains more than one EOCD record");
+    found = i;
   }
-  throw new Error("ZIP EOCD record not found");
+  if (found === -1) throw new Error("ZIP EOCD record not found");
+  for (let i = found + 22; i + 4 <= b.length; i++) {
+    if (rU32(b, i) === EOCD_MAGIC) {
+      throw new Error("ZIP archive comment contains an EOCD signature");
+    }
+  }
+  return found;
+}
+
+function assertWithin(buf: Uint8Array, offset: number, length: number, label: string): void {
+  if (
+    !Number.isInteger(offset) ||
+    !Number.isInteger(length) ||
+    offset < 0 ||
+    length < 0 ||
+    offset + length > buf.length
+  ) {
+    throw new Error(`ZIP ${label} out of bounds`);
+  }
 }
 
 /** Walk the central directory and resolve each entry's payload offset. */
 export function readCentralDirectory(buf: Uint8Array): ZipEntryMeta[] {
   const eocd = findEocd(buf);
   const count = rU16(buf, eocd + 10);
+  const cdSize = rU32(buf, eocd + 12);
   const cdOffset = rU32(buf, eocd + 16);
+  // Central directory must sit wholly before the EOCD record and inside the
+  // buffer; every entry must stay within the declared directory extent.
+  if (cdOffset + cdSize > eocd) {
+    throw new Error("ZIP central directory out of bounds");
+  }
+  assertWithin(buf, cdOffset, cdSize, "central directory");
+  const cdEnd = cdOffset + cdSize;
   const entries: ZipEntryMeta[] = [];
   let p = cdOffset;
   for (let i = 0; i < count; i++) {
+    assertWithin(buf, p, 46, "central directory entry");
+    if (p + 46 > cdEnd) throw new Error("ZIP central directory truncated");
     if (rU32(buf, p) !== CD_MAGIC) throw new Error(`ZIP central directory corrupt at offset ${p}`);
     const method = rU16(buf, p + 10);
     const crc = rU32(buf, p + 16);
@@ -423,23 +465,35 @@ export function readCentralDirectory(buf: Uint8Array): ZipEntryMeta[] {
     const extraLen = rU16(buf, p + 30);
     const cmtLen = rU16(buf, p + 32);
     const localOff = rU32(buf, p + 42);
+    const entryEnd = p + 46 + nameLen + extraLen + cmtLen;
+    if (entryEnd > cdEnd) throw new Error("ZIP central directory entry truncated");
     // Uint8Array.toString() yields "120,46,..." (comma-joined bytes), not the
     // UTF-8 string — decode explicitly so entry names are real paths.
     const name = textDecoder.decode(buf.subarray(p + 46, p + 46 + nameLen));
     // The local header carries its own name/extra lengths, which can differ
-    // from the CD's; read them to locate the entry's payload precisely.
+    // from the CD's; read them to locate the entry's payload precisely. It
+    // must live before the central directory and carry the local magic.
+    if (localOff >= cdOffset) throw new Error("ZIP local header out of bounds");
+    assertWithin(buf, localOff, 30, "local header");
+    if (rU32(buf, localOff) !== 0x04034b50) throw new Error("ZIP local header signature invalid");
+    if (rU16(buf, localOff + 8) !== method) throw new Error("ZIP local header method mismatch");
     const lNameLen = rU16(buf, localOff + 26);
     const lExtraLen = rU16(buf, localOff + 28);
+    const dataStart = localOff + 30 + lNameLen + lExtraLen;
+    if (dataStart > cdOffset) throw new Error("ZIP local header name out of bounds");
+    assertWithin(buf, dataStart, compSize, "entry payload");
+    if (dataStart + compSize > cdOffset) throw new Error("ZIP entry payload out of bounds");
     entries.push({
       name,
       method,
       compSize,
       uncompSize,
       crc,
-      dataStart: localOff + 30 + lNameLen + lExtraLen,
+      dataStart,
     });
-    p += 46 + nameLen + extraLen + cmtLen;
+    p = entryEnd;
   }
+  if (p > cdEnd) throw new Error("ZIP central directory exceeds declared size");
   return entries;
 }
 
@@ -482,24 +536,39 @@ const EOCD_WINDOW = 65557; // 22-byte EOCD + up to 65535-byte comment
  * disk. `findEocd`'s backward scan runs over the tail window in memory.
  */
 export async function readCentralDirectoryAsync(source: ByteSource): Promise<ZipEntryMeta[]> {
-  const tailStart = Math.max(0, source.byteLength - EOCD_WINDOW);
-  const tail = await source.read(tailStart, source.byteLength - tailStart);
+  const byteLength = source.byteLength;
+  const tailStart = Math.max(0, byteLength - EOCD_WINDOW);
+  const tail = await source.read(tailStart, byteLength - tailStart);
   let eocd = -1;
-  for (let i = tail.length - 22; i >= 0; i--) {
-    if (rU32(tail, i) === EOCD_MAGIC) {
-      eocd = i;
-      break;
-    }
+  let eocdAbs = -1;
+  for (let i = 0; i <= tail.length - 22; i++) {
+    if (rU32(tail, i) !== EOCD_MAGIC) continue;
+    const abs = tailStart + i;
+    if (!eocdEndsAt(tail, i, byteLength - tailStart)) continue;
+    if (eocd !== -1) throw new Error("ZIP archive contains more than one EOCD record");
+    eocd = i;
+    eocdAbs = abs;
   }
   if (eocd === -1) throw new Error("ZIP EOCD record not found");
+  for (let i = eocd + 22; i + 4 <= tail.length; i++) {
+    if (rU32(tail, i) === EOCD_MAGIC) {
+      throw new Error("ZIP archive comment contains an EOCD signature");
+    }
+  }
   const count = rU16(tail, eocd + 10);
   const cdOffset = rU32(tail, eocd + 16);
   const cdSize = rU32(tail, eocd + 12);
+  if (cdOffset + cdSize > eocdAbs || cdOffset + cdSize > byteLength) {
+    throw new Error("ZIP central directory out of bounds");
+  }
+  if (cdOffset + cdSize > byteLength) throw new Error("ZIP central directory out of bounds");
   const cd = await source.read(cdOffset, cdSize);
+  if (cd.length !== cdSize) throw new Error("ZIP central directory truncated");
 
   const entries: ZipEntryMeta[] = [];
   let p = 0;
   for (let i = 0; i < count; i++) {
+    if (p + 46 > cd.length) throw new Error("ZIP central directory truncated");
     if (rU32(cd, p) !== CD_MAGIC) throw new Error(`ZIP central directory corrupt at offset ${p}`);
     const method = rU16(cd, p + 10);
     const crc = rU32(cd, p + 16);
@@ -509,23 +578,36 @@ export async function readCentralDirectoryAsync(source: ByteSource): Promise<Zip
     const extraLen = rU16(cd, p + 30);
     const cmtLen = rU16(cd, p + 32);
     const localOff = rU32(cd, p + 42);
+    const entryEnd = p + 46 + nameLen + extraLen + cmtLen;
+    if (entryEnd > cd.length) throw new Error("ZIP central directory entry truncated");
     const name = textDecoder.decode(cd.subarray(p + 46, p + 46 + nameLen));
     // Locate the payload through the local header's own name/extra lengths —
     // a small window per entry (the local headers are scattered across the
     // package, so one bulk read cannot cover them).
-    const head = await source.read(localOff + 26, 4);
-    const lNameLen = rU16(head, 0);
-    const lExtraLen = rU16(head, 2);
+    if (localOff >= cdOffset) throw new Error("ZIP local header out of bounds");
+    if (localOff + 30 > byteLength) throw new Error("ZIP local header out of bounds");
+    const head = await source.read(localOff, 30);
+    if (head.length !== 30) throw new Error("ZIP local header truncated");
+    if (rU32(head, 0) !== 0x04034b50) throw new Error("ZIP local header signature invalid");
+    if (rU16(head, 8) !== method) throw new Error("ZIP local header method mismatch");
+    const lNameLen = rU16(head, 26);
+    const lExtraLen = rU16(head, 28);
+    const dataStart = localOff + 30 + lNameLen + lExtraLen;
+    if (dataStart > cdOffset) throw new Error("ZIP local header name out of bounds");
+    if (dataStart + compSize > byteLength || dataStart + compSize > cdOffset) {
+      throw new Error("ZIP entry payload out of bounds");
+    }
     entries.push({
       name,
       method,
       compSize,
       uncompSize,
       crc,
-      dataStart: localOff + 30 + lNameLen + lExtraLen,
+      dataStart,
     });
-    p += 46 + nameLen + extraLen + cmtLen;
+    p = entryEnd;
   }
+  if (p > cd.length) throw new Error("ZIP central directory exceeds declared size");
   return entries;
 }
 

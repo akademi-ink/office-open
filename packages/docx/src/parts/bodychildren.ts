@@ -18,7 +18,13 @@ import { parseRunProperties } from "@parts/paragraph/run/run-parse";
 import { onOff, stringifyRunPropertiesInner } from "@parts/paragraph/stringify";
 import { parseSdtProperties } from "@parts/sdt/sdt-parse";
 import type { SubDocOptions } from "@parts/sub-doc/sub-doc";
-import type { SdtCheckboxOptions, SdtPropertiesOptions } from "@parts/table-of-contents";
+import {
+  SDT_CHECKBOX_CHECKED,
+  SDT_CHECKBOX_UNCHECKED,
+  normalizeSdtCheckboxState,
+  type SdtCheckboxOptions,
+  type SdtPropertiesOptions,
+} from "@parts/table-of-contents";
 import type { BlockContentChild, SectionChild } from "@shared/section";
 
 import type { BodyContext, DocxReadContext } from "../context";
@@ -231,9 +237,8 @@ const W14_NS = 'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"
 
 /** Default symbol font for checkbox content controls (CT_SdtCheckboxSymbol). */
 const CHECKBOX_FONT = "MS Gothic";
-
-const DEFAULT_CHECKED: { val: string; font: string } = { val: "2612", font: CHECKBOX_FONT };
-const DEFAULT_UNCHECKED: { val: string; font: string } = { val: "2610", font: CHECKBOX_FONT };
+const DEFAULT_CHECKED = SDT_CHECKBOX_CHECKED;
+const DEFAULT_UNCHECKED = SDT_CHECKBOX_UNCHECKED;
 
 /**
  * Build a w14:checkbox element (Word 2010+ content control checkbox).
@@ -242,8 +247,8 @@ const DEFAULT_UNCHECKED: { val: string; font: string } = { val: "2610", font: CH
  * is valid wherever w:sdtPr appears. validate.ts tolerates the w14 namespace.
  */
 function sdtCheckboxXml(opts: SdtCheckboxOptions): string {
-  const checked = opts.checkedState ?? DEFAULT_CHECKED;
-  const unchecked = opts.uncheckedState ?? DEFAULT_UNCHECKED;
+  const checked = normalizeSdtCheckboxState(opts.checkedState, DEFAULT_CHECKED);
+  const unchecked = normalizeSdtCheckboxState(opts.uncheckedState, DEFAULT_UNCHECKED);
   const inner =
     (opts.checked ? "<w14:checked/>" : '<w14:checked w14:val="0"/>') +
     `<w14:checkedState w14:val="${escapeXml(checked.val)}" w14:font="${escapeXml(checked.font ?? CHECKBOX_FONT)}"/>` +
@@ -253,10 +258,10 @@ function sdtCheckboxXml(opts: SdtCheckboxOptions): string {
 
 /** Build the run that renders a checkbox content control's current state symbol. */
 export function checkboxSymbolRunInner(cb: SdtCheckboxOptions): string {
-  const symbol =
-    (cb.checked ?? false)
-      ? (cb.checkedState ?? DEFAULT_CHECKED)
-      : (cb.uncheckedState ?? DEFAULT_UNCHECKED);
+  const symbol = normalizeSdtCheckboxState(
+    (cb.checked ?? false) ? cb.checkedState : cb.uncheckedState,
+    (cb.checked ?? false) ? DEFAULT_CHECKED : DEFAULT_UNCHECKED,
+  );
   const font = escapeXml(symbol.font ?? CHECKBOX_FONT);
   const char = escapeXml(String.fromCodePoint(parseInt(symbol.val, 16)));
   return `<w:r><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/></w:rPr><w:t>${char}</w:t></w:r>`;
@@ -439,6 +444,7 @@ function parseBodyChildren(elements: Element[], ctx: DocxReadContext): SectionCh
   if (!_parseBodyChild) return [];
   const result: SectionChild[] = [];
   for (const el of elements) {
+    if (el.type !== "element" || !el.name) continue;
     result.push(_parseBodyChild(el, ctx));
   }
   return result;
@@ -588,6 +594,7 @@ export const customXmlBlockDesc: CustomDescriptor<CustomXmlBlockDescriptorOption
     // Parse block-level children
     const childList: SectionChild[] = [];
     for (const child of el.elements ?? []) {
+      if (child.type !== "element" || !child.name) continue;
       if (child.name === "w:customXmlPr") continue;
       if (_parseBodyChild) {
         childList.push(_parseBodyChild(child, dctx));

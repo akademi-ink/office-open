@@ -45,8 +45,34 @@ const DEFAULT_SIG: FontSignature = {
   csb1: "00000000",
 };
 
+function embedElementXml(
+  tag: string,
+  embed: {
+    embedRid?: string;
+    fontKey?: string;
+    subsetted?: boolean;
+  },
+  fallbackKey?: string,
+): string | undefined {
+  if (!embed.embedRid) return undefined;
+  // ST_Guid is uppercase in canonical form — the SDK validator rejects a
+  // lowercase fontKey even though ISO's lexical space allows both cases.
+  const key = (embed.fontKey ?? fallbackKey ?? "").toUpperCase();
+  const embedAttrs = [`r:id="${embed.embedRid}"`, `w:fontKey="{${key}}"`];
+  if (embed.subsetted !== undefined) embedAttrs.push(`w:subsetted="${embed.subsetted ? 1 : 0}"`);
+  return `<${tag} ${embedAttrs.join(" ")}/>`;
+}
+
 function fontXml(font: EmbeddedFontOptionsWithKey): string {
   const parts: string[] = [`<w:font w:name="${escapeXml(font.name)}">`];
+  const hasRegularEmbed = Boolean(font.embedRid);
+  const variantEmbeds = [
+    ["w:embedBold", font.embedBold] as const,
+    ["w:embedItalic", font.embedItalic] as const,
+    ["w:embedBoldItalic", font.embedBoldItalic] as const,
+  ];
+  const hasAnyEmbed =
+    hasRegularEmbed || variantEmbeds.some(([, variant]) => Boolean(variant?.embedRid));
 
   // CT_Font child order (wml.xsd): altName, panose1, charset, family,
   // notTrueType, pitch, sig, embed*. Embedded fonts (carrying data) fall back
@@ -61,26 +87,32 @@ function fontXml(font: EmbeddedFontOptionsWithKey): string {
       : "";
     parts.push(`<w:charset${valAttr}${csAttr}/>`);
   }
-  const family = font.family ?? (font.embedRid ? "auto" : undefined);
+  const family = font.family ?? (hasAnyEmbed ? "auto" : undefined);
   if (family) parts.push(`<w:family w:val="${escapeXml(family)}"/>`);
   if (font.notTrueType !== undefined) {
     parts.push(font.notTrueType ? "<w:notTrueType/>" : '<w:notTrueType w:val="0"/>');
   }
-  const pitch = font.pitch ?? (font.embedRid ? "variable" : undefined);
+  const pitch = font.pitch ?? (hasAnyEmbed ? "variable" : undefined);
   if (pitch) parts.push(`<w:pitch w:val="${escapeXml(pitch)}"/>`);
-  const sig = font.sig ?? (font.embedRid ? DEFAULT_SIG : undefined);
+  const sig = font.sig ?? (hasAnyEmbed ? DEFAULT_SIG : undefined);
   if (sig) {
     parts.push(
       `<w:sig w:usb0="${sig.usb0}" w:usb1="${sig.usb1}" w:usb2="${sig.usb2}" ` +
         `w:usb3="${sig.usb3}" w:csb0="${sig.csb0}" w:csb1="${sig.csb1}"/>`,
     );
   }
-  if (font.embedRid) {
-    // ST_Guid is uppercase in canonical form — the SDK validator rejects a
-    // lowercase fontKey even though ISO's lexical space allows both cases.
-    const embedAttrs = [`r:id="${font.embedRid}"`, `w:fontKey="{${font.fontKey.toUpperCase()}}"`];
-    if (font.subsetted !== undefined) embedAttrs.push(`w:subsetted="${font.subsetted ? 1 : 0}"`);
-    parts.push(`<w:embedRegular ${embedAttrs.join(" ")}/>`);
+  if (hasRegularEmbed) {
+    const regular = embedElementXml(
+      "w:embedRegular",
+      { embedRid: font.embedRid, fontKey: font.fontKey, subsetted: font.subsetted },
+      font.fontKey,
+    );
+    if (regular) parts.push(regular);
+  }
+  for (const [tag, variant] of variantEmbeds) {
+    if (!variant) continue;
+    const xml = embedElementXml(tag, variant, font.fontKey);
+    if (xml) parts.push(xml);
   }
 
   parts.push("</w:font>");
@@ -176,18 +208,38 @@ export const fontTableDesc: CustomDescriptor<FontTableInput> = {
         if (Object.values(sig).some(Boolean)) font.sig = sig;
       }
 
-      // Obfuscation key + relationship id from embedRegular (the .odttf bytes
-      // are resolved separately by parse.ts via fontTable.xml.rels).
-      const embedEl = findChild(child, "w:embedRegular");
-      if (embedEl) {
+      // Embedded face variants (w:embedRegular/Bold/Italic/BoldItalic): each
+      // carries its obfuscation key, relationship id, and optional subsetted.
+      // The .odttf bytes resolve separately in parse.ts via fontTable.xml.rels.
+      const readEmbed = (embedEl: Element) => {
         const rawKey = attr(embedEl, "w:fontKey");
-        if (rawKey) {
-          font.fontKey = rawKey.replace(/^\{\{|\}\}$/g, "").replace(/^\{|\}$/g, "");
-        }
+        const fontKey = rawKey
+          ? rawKey.replace(/^\{\{|\}\}$/g, "").replace(/^\{|\}$/g, "")
+          : undefined;
         const rid = attr(embedEl, "r:id");
-        if (rid) font.embedRid = rid;
         const subsetted = attrBool(embedEl, "w:subsetted");
+        return { fontKey, rid, subsetted };
+      };
+      const embedRegular = findChild(child, "w:embedRegular");
+      if (embedRegular) {
+        const { fontKey, rid, subsetted } = readEmbed(embedRegular);
+        if (fontKey) font.fontKey = fontKey;
+        if (rid) font.embedRid = rid;
         if (subsetted !== undefined) font.subsetted = subsetted;
+      }
+      for (const [tag, key] of [
+        ["w:embedBold", "embedBold"],
+        ["w:embedItalic", "embedItalic"],
+        ["w:embedBoldItalic", "embedBoldItalic"],
+      ] as const) {
+        const embedEl = findChild(child, tag);
+        if (!embedEl) continue;
+        const { fontKey, rid, subsetted } = readEmbed(embedEl);
+        const variant: Record<string, unknown> = {};
+        if (fontKey) variant.fontKey = fontKey;
+        if (rid) variant.embedRid = rid;
+        if (subsetted !== undefined) variant.subsetted = subsetted;
+        font[key] = variant as EmbeddedFontOptionsWithKey[typeof key];
       }
 
       fonts.push(font as EmbeddedFontOptionsWithKey);

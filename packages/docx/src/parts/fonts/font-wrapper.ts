@@ -12,7 +12,16 @@ import type { Guid } from "@office-open/core";
  * @module
  */
 import type { ViewWrapper } from "../../context";
-import type { EmbeddedFontOptions } from "./font-table";
+import type {
+  EmbeddedFontOptions,
+  EmbeddedFontVariantOptions,
+} from "./font-table";
+
+/** Variant with its resolved key and normalized bytes. */
+export type EmbeddedFontVariantWithKey = EmbeddedFontVariantOptions & {
+  fontKey?: Guid;
+  data?: Uint8Array;
+};
 
 /**
  * Font options extended with a unique font key.
@@ -23,6 +32,9 @@ export type EmbeddedFontOptionsWithKey = EmbeddedFontOptions & {
   embedRid?: string;
   /** Normalized font bytes (Uint8Array regardless of the input form). */
   data?: Uint8Array;
+  embedBold?: EmbeddedFontVariantWithKey;
+  embedItalic?: EmbeddedFontVariantWithKey;
+  embedBoldItalic?: EmbeddedFontVariantWithKey;
 };
 
 /**
@@ -50,7 +62,7 @@ export class FontWrapper implements ViewWrapper {
       ...o,
       data: o.data !== undefined ? toUint8Array(o.data) : undefined,
       fontKey: o.data !== undefined ? (o.fontKey ?? uniqueUuid()) : (o.fontKey ?? ""),
-    }));
+    }) as EmbeddedFontOptionsWithKey);
     this.relationships = new Relationships();
 
     let relIdx = 0;
@@ -64,6 +76,44 @@ export class FontWrapper implements ViewWrapper {
           : font.odttfPath
         : `fonts/${font.name}.odttf`;
       this.relationships.addRelationship(relIdx, RELATIONSHIP_TYPES.font, uriEscapePath(target));
+    }
+    // Bold/italic/bold-italic faces each own a relationship + obfuscated part.
+    const variantSlots: Array<
+      ["embedBold" | "embedItalic" | "embedBoldItalic", string]
+    > = [
+      ["embedBold", "-bold"],
+      ["embedItalic", "-italic"],
+      ["embedBoldItalic", "-boldItalic"],
+    ];
+    for (const font of this.fontOptionsWithKey) {
+      for (const [key, suffix] of variantSlots) {
+        const variant = font[key] as EmbeddedFontVariantOptions | undefined;
+        if (!variant) continue;
+        const data = variant.data !== undefined ? toUint8Array(variant.data) : undefined;
+        const mapped = {
+          ...variant,
+          data,
+          fontKey:
+            data !== undefined
+              ? (variant.fontKey ?? uniqueUuid())
+              : (variant.fontKey ?? font.fontKey ?? ""),
+        } as EmbeddedFontVariantWithKey;
+        if (data !== undefined) {
+          relIdx++;
+          mapped.embedRid = `rId${relIdx}`;
+          const target = mapped.odttfPath
+            ? mapped.odttfPath.startsWith("word/")
+              ? mapped.odttfPath.slice(5)
+              : mapped.odttfPath
+            : `fonts/${font.name.split(".")[0]}${suffix}.odttf`;
+          this.relationships.addRelationship(
+            relIdx,
+            RELATIONSHIP_TYPES.font,
+            uriEscapePath(target),
+          );
+        }
+        (font as unknown as Record<string, unknown>)[key] = mapped;
+      }
     }
   }
 }

@@ -122,6 +122,37 @@ export interface SdtCheckboxOptions {
   uncheckedState?: SdtCheckboxSymbol;
 }
 
+/** Default checked checkbox glyph (☒ U+2612, MS Gothic). */
+export const SDT_CHECKBOX_CHECKED: SdtCheckboxSymbol = { val: "2612", font: "MS Gothic" };
+/** Default unchecked checkbox glyph (☐ U+2610, MS Gothic). */
+export const SDT_CHECKBOX_UNCHECKED: SdtCheckboxSymbol = { val: "2610", font: "MS Gothic" };
+
+/**
+ * Validate a checkbox symbol: `val` must be a 4–6 hex-digit Unicode scalar
+ * (invalid/missing states fall back to the default glyph), with a non-empty
+ * font fallback. Never lets a bad value reach String.fromCodePoint.
+ */
+export function normalizeSdtCheckboxState(
+  state: SdtCheckboxSymbol | undefined,
+  fallback: SdtCheckboxSymbol,
+): SdtCheckboxSymbol {
+  const rawVal = typeof state?.val === "string" ? state.val.trim() : "";
+  const validHex = /^[0-9a-fA-F]{4,6}$/.test(rawVal);
+  const code = validHex ? parseInt(rawVal, 16) : NaN;
+  const usable =
+    validHex &&
+    Number.isFinite(code) &&
+    code >= 0 &&
+    code <= 0x10ffff &&
+    !(code >= 0xd800 && code <= 0xdfff);
+  const val = usable ? rawVal : fallback.val;
+  const font =
+    typeof state?.font === "string" && state.font !== ""
+      ? state.font
+      : (fallback.font ?? "MS Gothic");
+  return { val, font };
+}
+
 /**
  * Repeating-section properties (CT_SdtRepeatedSection, `w15:repeatingSection`).
  *

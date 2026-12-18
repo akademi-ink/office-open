@@ -337,6 +337,13 @@ export function stringifyRunInline(opts: RunOptions, ctx: BodyContext): string {
 /**
  * Build the rPr XML for a break/tab run from its structured run properties.
  */
+/** Optional w:date attribute: omitted when absent/empty, escaped when present. */
+function dateAttr(date: unknown): string {
+  if (date === undefined || date === null) return "";
+  const value = typeof date === "string" ? date : String(date);
+  return value === "" ? "" : ` w:date="${escapeXml(value)}"`;
+}
+
 /** Shared attribute string for CT_MarkupRange end markers (commentRange, move range end). */
 export function buildMarkupRangeAttrs(m: MarkupRangeOptions): string {
   const a: string[] = [`w:id="${m.id}"`];
@@ -358,7 +365,7 @@ function buildMoveRangeStartAttrs(m: MoveRangeStartOptions): string {
   const a: string[] = [`w:id="${m.id}"`];
   if (m.name) a.push(`w:name="${escapeXml(m.name)}"`);
   if (m.author) a.push(`w:author="${escapeXml(m.author)}"`);
-  if (m.date) a.push(`w:date="${m.date}"`);
+  if (m.date) a.push(`w:date="${escapeXml(String(m.date))}"`);
   if (m.displacedByCustomXml) a.push(`w:displacedByCustomXml="${m.displacedByCustomXml}"`);
   if (m.colFirst !== undefined) a.push(`w:colFirst="${m.colFirst}"`);
   if (m.colLast !== undefined) a.push(`w:colLast="${m.colLast}"`);
@@ -411,28 +418,28 @@ function stringifyTrackChangeChildren(
     } else if (typeof c !== "string" && "insertion" in c) {
       const { id, author, date, children: nested } = c.insertion;
       parts.push(
-        `<w:ins w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}" w:date="${date}">` +
+        `<w:ins w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}"${dateAttr(date)}>` +
           stringifyTrackChangeChildren(nested, ctx, false) +
           "</w:ins>",
       );
     } else if (typeof c !== "string" && "deletion" in c) {
       const { id, author, date, children: nested } = c.deletion;
       parts.push(
-        `<w:del w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}" w:date="${date}">` +
+        `<w:del w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}"${dateAttr(date)}>` +
           stringifyTrackChangeChildren(nested, ctx, true) +
           "</w:del>",
       );
     } else if (typeof c !== "string" && "conflictInsertion" in c) {
       const { id, author, date, children: nested } = c.conflictInsertion;
       parts.push(
-        `<w14:conflictIns w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}" w:date="${date}">` +
+        `<w14:conflictIns w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}"${dateAttr(date)}>` +
           stringifyTrackChangeChildren(nested, ctx, false) +
           "</w14:conflictIns>",
       );
     } else if (typeof c !== "string" && "conflictDeletion" in c) {
       const { id, author, date, children: nested } = c.conflictDeletion;
       parts.push(
-        `<w14:conflictDel w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}" w:date="${date}">` +
+        `<w14:conflictDel w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}"${dateAttr(date)}>` +
           stringifyTrackChangeChildren(nested, ctx, true) +
           "</w14:conflictDel>",
       );
@@ -550,7 +557,7 @@ function stringifyMoveRangeChild(
   });
   return (
     `<${startTag} ${rangeStartAttrs}/>` +
-    `<${runTag} w:id="${runId}" w:author="${escapeXml(opts.author)}" w:date="${opts.date}">${stringifyInlineWrap(opts.wrap, ctx)}</${runTag}>` +
+    `<${runTag} w:id="${runId}" w:author="${escapeXml(opts.author)}"${dateAttr(opts.date)}>${stringifyInlineWrap(opts.wrap, ctx)}</${runTag}>` +
     `<${endTag} ${endAttrs}/>`
   );
 }
@@ -763,14 +770,14 @@ export function stringifyChildDispatch(
   if ("insertion" in child) {
     const { id, author, date, children } = child.insertion;
     const body = stringifyTrackChangeChildren(children, ctx, false);
-    return `<w:ins w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}" w:date="${date}">${body}</w:ins>`;
+    return `<w:ins w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}"${dateAttr(date)}>${body}</w:ins>`;
   }
 
   // Deleted text run(s) — w:del wraps one or more runs (delText content)
   if ("deletion" in child) {
     const { id, author, date, children } = child.deletion;
     const body = stringifyTrackChangeChildren(children, ctx, true);
-    return `<w:del w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}" w:date="${date}">${body}</w:del>`;
+    return `<w:del w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}"${dateAttr(date)}>${body}</w:del>`;
   }
 
   // Co-authoring conflict wrappers (Word 2010+, w14) — CT_RunTrackChange, the
@@ -778,12 +785,12 @@ export function stringifyChildDispatch(
   if ("conflictInsertion" in child) {
     const { id, author, date, children } = child.conflictInsertion;
     const body = stringifyTrackChangeChildren(children, ctx, false);
-    return `<w14:conflictIns w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}" w:date="${date}">${body}</w14:conflictIns>`;
+    return `<w14:conflictIns w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}"${dateAttr(date)}>${body}</w14:conflictIns>`;
   }
   if ("conflictDeletion" in child) {
     const { id, author, date, children } = child.conflictDeletion;
     const body = stringifyTrackChangeChildren(children, ctx, true);
-    return `<w14:conflictDel w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}" w:date="${date}">${body}</w14:conflictDel>`;
+    return `<w14:conflictDel w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}"${dateAttr(date)}>${body}</w14:conflictDel>`;
   }
 
   // Hyperlink — side effect: relationship registration
@@ -864,7 +871,9 @@ export function stringifyChildDispatch(
       pushHlAttrs(attrs);
       return `<w:hyperlink ${attrs.join(" ")}>${body}</w:hyperlink>`;
     }
-    return "";
+    // Unresolvable target (no url/anchor): preserve the formatted body as
+    // plain paragraph content instead of dropping it.
+    return body;
   }
 
   // ── Proof error markers ──
@@ -907,36 +916,36 @@ export function stringifyChildDispatch(
   if ("movedFrom" in child) {
     const { id, author, date, children } = child.movedFrom;
     const body = stringifyTrackChangeChildren(children, ctx, false);
-    return `<w:moveFrom w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}" w:date="${date}">${body}</w:moveFrom>`;
+    return `<w:moveFrom w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}"${dateAttr(date)}>${body}</w:moveFrom>`;
   }
   if ("movedTo" in child) {
     const { id, author, date, children } = child.movedTo;
     const body = stringifyTrackChangeChildren(children, ctx, false);
-    return `<w:moveTo w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}" w:date="${date}">${body}</w:moveTo>`;
+    return `<w:moveTo w:id="${id ?? autoRevisionId()}" w:author="${escapeXml(String(author))}"${dateAttr(date)}>${body}</w:moveTo>`;
   }
 
   // ── Custom XML range markers (track changes) ──
   if ("customXmlInsRangeStart" in child) {
     const o = child.customXmlInsRangeStart;
-    return `<w:customXmlInsRangeStart w:id="${o.id}"${o.author ? ` w:author="${escapeXml(o.author)}"` : ""}${o.date ? ` w:date="${o.date}"` : ""}/>`;
+    return `<w:customXmlInsRangeStart w:id="${o.id}"${o.author ? ` w:author="${escapeXml(o.author)}"` : ""}${dateAttr(o.date)}/>`;
   }
   if ("customXmlInsRangeEnd" in child)
     return `<w:customXmlInsRangeEnd w:id="${child.customXmlInsRangeEnd}"/>`;
   if ("customXmlDelRangeStart" in child) {
     const o = child.customXmlDelRangeStart;
-    return `<w:customXmlDelRangeStart w:id="${o.id}"${o.author ? ` w:author="${escapeXml(o.author)}"` : ""}${o.date ? ` w:date="${o.date}"` : ""}/>`;
+    return `<w:customXmlDelRangeStart w:id="${o.id}"${o.author ? ` w:author="${escapeXml(o.author)}"` : ""}${dateAttr(o.date)}/>`;
   }
   if ("customXmlDelRangeEnd" in child)
     return `<w:customXmlDelRangeEnd w:id="${child.customXmlDelRangeEnd}"/>`;
   if ("customXmlMoveFromRangeStart" in child) {
     const o = child.customXmlMoveFromRangeStart;
-    return `<w:customXmlMoveFromRangeStart w:id="${o.id}"${o.author ? ` w:author="${escapeXml(o.author)}"` : ""}${o.date ? ` w:date="${o.date}"` : ""}/>`;
+    return `<w:customXmlMoveFromRangeStart w:id="${o.id}"${o.author ? ` w:author="${escapeXml(o.author)}"` : ""}${dateAttr(o.date)}/>`;
   }
   if ("customXmlMoveFromRangeEnd" in child)
     return `<w:customXmlMoveFromRangeEnd w:id="${child.customXmlMoveFromRangeEnd}"/>`;
   if ("customXmlMoveToRangeStart" in child) {
     const o = child.customXmlMoveToRangeStart;
-    return `<w:customXmlMoveToRangeStart w:id="${o.id}"${o.author ? ` w:author="${escapeXml(o.author)}"` : ""}${o.date ? ` w:date="${o.date}"` : ""}/>`;
+    return `<w:customXmlMoveToRangeStart w:id="${o.id}"${o.author ? ` w:author="${escapeXml(o.author)}"` : ""}${dateAttr(o.date)}/>`;
   }
   if ("customXmlMoveToRangeEnd" in child)
     return `<w:customXmlMoveToRangeEnd w:id="${child.customXmlMoveToRangeEnd}"/>`;
@@ -944,13 +953,13 @@ export function stringifyChildDispatch(
   // ── Co-authoring conflict range markers (Word 2010+, w14) ──
   if ("customXmlConflictInsRangeStart" in child) {
     const o = child.customXmlConflictInsRangeStart;
-    return `<w14:customXmlConflictInsRangeStart w:id="${o.id}"${o.author ? ` w:author="${escapeXml(o.author)}"` : ""}${o.date ? ` w:date="${o.date}"` : ""}/>`;
+    return `<w14:customXmlConflictInsRangeStart w:id="${o.id}"${o.author ? ` w:author="${escapeXml(o.author)}"` : ""}${dateAttr(o.date)}/>`;
   }
   if ("customXmlConflictInsRangeEnd" in child)
     return `<w14:customXmlConflictInsRangeEnd w:id="${child.customXmlConflictInsRangeEnd}"/>`;
   if ("customXmlConflictDelRangeStart" in child) {
     const o = child.customXmlConflictDelRangeStart;
-    return `<w14:customXmlConflictDelRangeStart w:id="${o.id}"${o.author ? ` w:author="${escapeXml(o.author)}"` : ""}${o.date ? ` w:date="${o.date}"` : ""}/>`;
+    return `<w14:customXmlConflictDelRangeStart w:id="${o.id}"${o.author ? ` w:author="${escapeXml(o.author)}"` : ""}${dateAttr(o.date)}/>`;
   }
   if ("customXmlConflictDelRangeEnd" in child)
     return `<w14:customXmlConflictDelRangeEnd w:id="${child.customXmlConflictDelRangeEnd}"/>`;

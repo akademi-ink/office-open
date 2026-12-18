@@ -152,6 +152,15 @@ export class Relationships {
     // only numbers, so "rId2" can't become "rIdrId2".
     const rid = typeof id === "number" ? `rId${id}` : id;
     this.trackId(rid);
+    // Exact duplicate registration (same id+kind+target) is a no-op — a
+    // duplicate Relationship Id corrupts the package for Office.
+    if (
+      this.entries.some(
+        (e) => e.id === rid && e.type === type && e.target === target && e.targetMode === targetMode,
+      )
+    ) {
+      return;
+    }
     this.entries.push({ id: rid, type, target, targetMode });
   }
 
@@ -416,4 +425,30 @@ export function resolveRelationshipTarget(partPath: string, target: string): str
     }
   }
   return dirParts.join("/");
+}
+
+/** Percent-decode each path segment, tolerating malformed escapes. */
+export function decodePartPath(path: string): string {
+  try {
+    return path.split("/").map(decodeURIComponent).join("/");
+  } catch {
+    return path;
+  }
+}
+
+/**
+ * Resolve an OPC relationship target to an archive part path. Relationship
+ * Targets are URIs while ZIP item names are plain paths; when `exists` is
+ * supplied and the raw resolved path is absent, fall back to the
+ * percent-decoded form (e.g. `media/image%20one.png` → `media/image one.png`).
+ */
+export function resolvePartPath(
+  partPath: string,
+  target: string,
+  exists?: (path: string) => boolean,
+): string {
+  const resolved = resolveRelationshipTarget(partPath, target);
+  if (!exists || exists(resolved)) return resolved;
+  const decoded = decodePartPath(resolved);
+  return decoded !== resolved && exists(decoded) ? decoded : resolved;
 }

@@ -16,6 +16,7 @@ import {
   attrNum,
   children as xmlChildren,
   element,
+  escapeXml,
   findChild,
 } from "@office-open/xml";
 import type { Element } from "@office-open/xml";
@@ -158,13 +159,14 @@ export interface FormFieldOptions extends FormFieldCommonOptions {
 }
 
 /** Build a w:val-style element with a single attribute. */
-const valElement = (name: string, val: string | number): string => `<${name} w:val="${val}"/>`;
+const valElement = (name: string, val: string | number): string =>
+  `<${name} w:val="${escapeXml(String(val))}"/>`;
 
 /**
  * Creates a help or status text element.
  */
 const createFormFieldText = (name: string, options: FormFieldTextOptions): string =>
-  `<${name} w:type="${options.type}" w:val="${options.value}"/>`;
+  `<${name} w:type="${escapeXml(options.type)}" w:val="${escapeXml(options.value)}"/>`;
 
 /**
  * Creates a checkbox form field element (w:checkBox).
@@ -351,6 +353,38 @@ export function parseFormFieldData(el: Element): FormFieldOptions {
   if (enabled) opts.enabled = attrBool(enabled, "w:val") ?? true;
   const calcOnExit = findChild(el, "w:calcOnExit");
   if (calcOnExit) opts.calcOnExit = attrBool(calcOnExit, "w:val") ?? true;
+  const entryMacro = findChild(el, "w:entryMacro");
+  if (entryMacro) {
+    const v = attr(entryMacro, "w:val");
+    if (v !== undefined) opts.entryMacro = v;
+  }
+  const exitMacro = findChild(el, "w:exitMacro");
+  if (exitMacro) {
+    const v = attr(exitMacro, "w:val");
+    if (v !== undefined) opts.exitMacro = v;
+  }
+  const helpText = findChild(el, "w:helpText");
+  if (helpText) {
+    const type = attr(helpText, "w:type");
+    const value = attr(helpText, "w:val");
+    if (value !== undefined) {
+      opts.helpText = {
+        type: type === "autoText" ? "autoText" : "text",
+        value,
+      };
+    }
+  }
+  const statusText = findChild(el, "w:statusText");
+  if (statusText) {
+    const type = attr(statusText, "w:type");
+    const value = attr(statusText, "w:val");
+    if (value !== undefined) {
+      opts.statusText = {
+        type: type === "autoText" ? "autoText" : "text",
+        value,
+      };
+    }
+  }
 
   const checkBox = findChild(el, "w:checkBox");
   if (checkBox) {

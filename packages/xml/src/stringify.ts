@@ -1,9 +1,5 @@
-import { escapeXml } from "./escape";
+import { escapeXml, escapeXmlText, sanitizeXmlChars } from "./escape";
 import type { Element, StringifyOptions } from "./types";
-
-// Non-global on purpose: a /g regex would carry stateful lastIndex across calls.
-// Text content needs only the three markup delimiters — quotes are legal as-is.
-const TEXT_SPECIALS = /[&<>]/;
 
 export function stringify(js: Element, options?: StringifyOptions): string {
   const opts = normalizeOptions(options);
@@ -172,10 +168,7 @@ function writeElements(
       // pass after the first usually finds nothing and exits quickly.
       const text = element.text;
       if (text == null) continue;
-      const str = String(text);
-      s += TEXT_SPECIALS.test(str)
-        ? str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-        : str;
+      s += escapeXmlText(String(text));
     } else if (type === "cdata") {
       if (opts.ignoreCdata) continue;
       if (opts.indentCdata && opts.spaces) s += writeIndentation(opts.spaces, depth, isFirst);
@@ -195,7 +188,7 @@ function writeElements(
 
 function writeCdata(cdata: string | undefined | null): string {
   if (cdata == null) return "";
-  const escaped = cdata.replace(/\]\]>/g, "]]]]><![CDATA[>");
+  const escaped = sanitizeXmlChars(cdata).replace(/\]\]>/g, "]]]]><![CDATA[>");
   return `<![CDATA[${escaped}]]>`;
 }
 

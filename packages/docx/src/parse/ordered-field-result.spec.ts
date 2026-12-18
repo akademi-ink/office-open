@@ -51,7 +51,7 @@ describe("complex-field typed ordered result", () => {
     );
     expect(cf.resultChildren).toHaveLength(3);
     expect(cf.resultChildren[0]).toMatchObject({ text: "Sebelum", bold: true });
-    expect(cf.resultChildren[1]).toMatchObject({ tab: true, font: "Arial" });
+    expect(cf.resultChildren[1]).toMatchObject({ tab: true, font: { ascii: "Arial" } });
     expect(cf.resultChildren[2].hyperlink).toMatchObject({ anchor: "target" });
     expect(cf.resultChildren[2].hyperlink.children[0]).toMatchObject({ text: "Link" });
   });

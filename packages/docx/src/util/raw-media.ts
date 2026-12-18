@@ -34,6 +34,10 @@ export function registerRawMedia(
   if (!rawMedia || rawMedia.length === 0) return xml;
   let out = xml;
   for (const m of rawMedia) {
+    // Some passthrough parts (chartEx) carry bytes for the layout projector
+    // while keeping their source r:id verbatim — no placeholder references
+    // them, so do not create a stray media part/relationship on generate.
+    if (!out.includes(`{${m.fileName}}`)) continue;
     const data = toUint8Array(m.data);
     const entry = media.addMedia(
       data,

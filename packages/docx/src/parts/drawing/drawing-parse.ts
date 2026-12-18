@@ -6,7 +6,11 @@
  * @module
  */
 import type { ChartSpaceOptions } from "@office-open/core";
-import { parseOnOff, partPathToRelsPath, resolveRelationshipTarget } from "@office-open/core";
+import {
+  parseOnOff,
+  partPathToRelsPath,
+  resolvePartPath,
+} from "@office-open/core";
 import {
   blipDesc,
   convertEmuToPixels,
@@ -113,9 +117,11 @@ export function parseDrawingRun(el: Element, ctx: DocxReadContext): DrawingChild
   const graphicData = findFirst(el, "a:graphicData");
   if (!graphicData) return undefined;
 
-  const uri = attr(graphicData, "uri") ?? "";
-
-  if (uri.includes("/chart")) {
+  const uri = (attr(graphicData, "uri") ?? "").trim();
+  // Exact classic DrawingML chart URI only — chartEx's `.../2014/chartex`
+  // URI also contains "/chart" and must stay an opaque passthrough drawing.
+  const uriKind = uri.replace(/\/+$/, "").split("/").pop()?.toLowerCase();
+  if (uriKind === "chart") {
     return parseChartDrawing(el, ctx);
   }
   if (uri.includes("/diagram")) {
@@ -1104,7 +1110,7 @@ function bridgeChartExternalData(
   );
   const target = rel ? attr(rel, "Target") : undefined;
   if (!target) return;
-  const embeddingPath = resolveRelationshipTarget(chartPath, target);
+  const embeddingPath = resolvePartPath(chartPath, target, (p) => archiveHas(ctx, p));
   const data = ctx.docx.doc.getRaw(embeddingPath);
   if (!data) return;
   ext.data = data;
@@ -1133,13 +1139,14 @@ function bridgeChartUserShapes(
   );
   const target = rel ? attr(rel, "Target") : undefined;
   if (!target) return;
-  const bodyEl = ctx.docx.doc.get(resolveRelationshipTarget(chartPath, target));
+  const bodyPath = resolvePartPath(chartPath, target, (p) => archiveHas(ctx, p));
+  const bodyEl = ctx.docx.doc.get(bodyPath);
   if (!bodyEl) return;
   us.anchors = userShapesDesc.parse(bodyEl, ctx).anchors;
   // Picture shapes reference their image through the user-shapes part's own
   // relationships (word/drawings/_rels/drawingN.xml.rels) — resolve the bytes
   // so a renderer can paint them where the anchor puts them.
-  const partPath = resolveRelationshipTarget(chartPath, target);
+  const partPath = bodyPath;
   const shapeRels = ctx.docx.doc.get(partPathToRelsPath(partPath));
   if (!shapeRels) return;
   for (const anchor of us.anchors) {
@@ -1150,7 +1157,7 @@ function bridgeChartUserShapes(
     );
     const imageTarget = imageRel ? attr(imageRel, "Target") : undefined;
     if (!imageTarget) continue;
-    const imagePath = resolveRelationshipTarget(partPath, imageTarget);
+    const imagePath = resolvePartPath(partPath, imageTarget, (p) => archiveHas(ctx, p));
     const data = ctx.docx.doc.getRaw(imagePath);
     if (!data) continue;
     const dot = imagePath.lastIndexOf(".");
@@ -1381,6 +1388,11 @@ function getDrawingExtent(el: Element): { width?: number; height?: number } {
  * Look up a relationship ID in a map, with fallback for double "rId" prefix
  * that the library's generation code produces (e.g. "rIdrId7" → "rId7").
  */
+function archiveHas(ctx: DocxReadContext, path: string): boolean {
+  const doc = ctx.docx.doc as { has?: (p: string) => boolean; getRaw?: (p: string) => unknown };
+  return typeof doc.has === "function" ? doc.has(path) : doc.getRaw?.(path) !== undefined;
+}
+
 function lookupRId(map: Map<string, string>, rId: string | undefined): string | undefined {
   if (!rId) return undefined;
   const direct = map.get(rId);
@@ -1541,7 +1553,9 @@ function readSmartArtRawParts(
         // pre-rendered dsp:drawing snapshot.
         const target = attr(rel, "Target");
         if (target) {
-          const bytes = ctx.docx.doc.getRaw(resolveRelationshipTarget(dataPath, target));
+          const bytes = ctx.docx.doc.getRaw(
+            resolvePartPath(dataPath, target, (p) => archiveHas(ctx, p)),
+          );
           if (bytes) raw.drawing = bytes;
         }
         continue;
@@ -1550,7 +1564,7 @@ function readSmartArtRawParts(
       if (attr(rel, "TargetMode") === "External") continue;
       const target = attr(rel, "Target");
       if (!target) continue;
-      const mediaPath = resolveRelationshipTarget(dataPath, target);
+      const mediaPath = resolvePartPath(dataPath, target, (p) => archiveHas(ctx, p));
       const bytes = ctx.docx.doc.getRaw(mediaPath);
       if (bytes) {
         media.push({ fileName: mediaPath.split("/").pop() ?? mediaPath, data: bytes });

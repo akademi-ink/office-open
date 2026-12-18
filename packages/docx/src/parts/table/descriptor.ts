@@ -212,6 +212,7 @@ function stringifyTableRow(
 
   // Cells (a cell may be wrapped by a cell-level SDT or customXml; run-level
   // markers anchored between cells emit at their captured position)
+  const gridBefore = gridOffset(row.gridBefore);
   for (const cell of row.cells) {
     if ("sdt" in cell) {
       const s = cell.sdt;
@@ -236,9 +237,13 @@ function stringifyTableRow(
 
   // Insert extra CONTINUE cells at correct positions
   if (extraCells && extraCells.length > 0) {
-    for (const { cell, columnIndex } of extraCells) {
-      const insertIdx = findInsertIndex(row.cells, columnIndex, prefixCount);
+    const extras = [...extraCells].sort((a, b) => a.columnIndex - b.columnIndex);
+    let inserted = 0;
+    for (const { cell, columnIndex } of extras) {
+      const insertIdx =
+        findInsertIndex(row.cells, columnIndex, prefixCount, gridBefore) + inserted;
       parts.splice(insertIdx, 0, stringifyTableCell(cell, ctx));
+      inserted++;
     }
   }
 
@@ -285,8 +290,9 @@ function findInsertIndex(
   cells: TableRowOptions["cells"],
   columnIndex: number,
   prefixCount: number,
+  gridBefore = 0,
 ): number {
-  let colIdx = 0;
+  let colIdx = gridBefore;
   for (const [i, c] of cells.entries()) {
     if (!isPlainCell(c)) continue; // SDT/customXml-wrapped cells don't occupy grid columns
     const { columnSpan } = getCellSpans(c);
@@ -311,7 +317,7 @@ function computeVerticalMergeCells(
     const row = rows[ri];
     if (!row || !isPlainRow(row)) continue; // SDT/customXml-wrapped rows don't participate in merge
     const cells = row.cells;
-    let colIdx = 0;
+    let colIdx = gridOffset(row.gridBefore);
 
     for (const cell of cells) {
       if (!isPlainCell(cell)) continue; // SDT/customXml-wrapped cells don't participate in merge
@@ -762,6 +768,24 @@ export function parseTablePropertiesEl(el: Element): TablePropertiesOptions {
   return opts;
 }
 
+function normalizeGridWidth(value: number | string | undefined, fallback = 100): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : fallback;
+  if (typeof value === "string") {
+    try {
+      const twips = convertToTwip(value as Parameters<typeof convertToTwip>[0]);
+      return Number.isFinite(twips) ? twips : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+/** Non-negative w:tr gridBefore/gridAfter count from an Options row. */
+function gridOffset(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
 function parseColumnWidthsEl(el: Element): {
   widths: Array<number | string>;
   revision?: TableGridChangeOptions;
@@ -772,7 +796,9 @@ function parseColumnWidthsEl(el: Element): {
 
   for (const col of children(tblGrid, "w:gridCol")) {
     const w = attrMeasure(col, "w:w");
-    widths.push(w ?? 100);
+    // ST_TwipsMeasure accepts UniversalMeasure strings; normalize to plain
+    // twips so downstream width sums never concatenate strings.
+    widths.push(normalizeGridWidth(w));
   }
 
   // CT_TblGrid may carry a tblGridChange (CT_TblGridChange = CT_Markup + tblGrid).
@@ -784,7 +810,7 @@ function parseColumnWidthsEl(el: Element): {
     if (innerGrid) {
       for (const col of children(innerGrid, "w:gridCol")) {
         const w = attrMeasure(col, "w:w");
-        revWidths.push(w ?? 100);
+        revWidths.push(normalizeGridWidth(w));
       }
     }
     if (id !== undefined) {

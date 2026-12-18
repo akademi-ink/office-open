@@ -206,6 +206,13 @@ export type ParagraphStylePropertiesOptions = {
         };
         /** Numbering applied as a revision (w:numPr/w:ins, CT_TrackChange) */
         insertion?: NumberingInsertionOptions;
+        /**
+         * Round-trip placeholder for a concrete w:numId whose numbering
+         * definition was absent from the source package. The writer emits
+         * this literal id (not a reference-instance placeholder) so the
+         * source number survives instead of collapsing to a bullet.
+         */
+        rawNumId?: string | number;
       }
     | {
         /**

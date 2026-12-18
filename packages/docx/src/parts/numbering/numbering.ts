@@ -11,7 +11,7 @@ import { decimalNumber } from "@office-open/core";
  *
  * @module
  */
-import { attr, attrBool, attrNum, findChild } from "@office-open/xml";
+import { attr, attrBool, attrNum, escapeXml, findChild } from "@office-open/xml";
 import type { Element } from "@office-open/xml";
 import { rootNamespaceAttributes } from "@parts/document/extension-registry";
 import { AlignmentType } from "@parts/paragraph";
@@ -440,20 +440,20 @@ function stringifyAbstractNumbering(
   parts.push(`<w:abstractNum w:abstractNumId="${decimalNumber(id)}"${restartAttr}>`);
 
   if (properties?.nsid !== undefined) {
-    parts.push(`<w:nsid w:val="${properties.nsid}"/>`);
+    parts.push(`<w:nsid w:val="${escapeXml(properties.nsid)}"/>`);
   }
-  parts.push(`<w:multiLevelType w:val="${properties?.multiLevelType ?? "hybridMultilevel"}"/>`);
+  parts.push(`<w:multiLevelType w:val="${escapeXml(properties?.multiLevelType ?? "hybridMultilevel")}"/>`);
   if (properties?.tmpl !== undefined) {
-    parts.push(`<w:tmpl w:val="${properties.tmpl}"/>`);
+    parts.push(`<w:tmpl w:val="${escapeXml(properties.tmpl)}"/>`);
   }
   if (properties?.name !== undefined) {
-    parts.push(`<w:name w:val="${properties.name}"/>`);
+    parts.push(`<w:name w:val="${escapeXml(properties.name)}"/>`);
   }
   if (properties?.styleLink !== undefined) {
-    parts.push(`<w:styleLink w:val="${properties.styleLink}"/>`);
+    parts.push(`<w:styleLink w:val="${escapeXml(properties.styleLink)}"/>`);
   }
   if (properties?.numStyleLink !== undefined) {
-    parts.push(`<w:numStyleLink w:val="${properties.numStyleLink}"/>`);
+    parts.push(`<w:numStyleLink w:val="${escapeXml(properties.numStyleLink)}"/>`);
   }
 
   for (const level of levels) {
@@ -499,17 +499,21 @@ function stringifyLevel(opts: LevelsOptions): string {
   if (opts.start !== undefined) {
     children.push(`<w:start w:val="${decimalNumber(opts.start)}"/>`);
   }
-  if (opts.format) children.push(`<w:numFmt w:val="${opts.format}"/>`);
+  if (opts.format) children.push(`<w:numFmt w:val="${escapeXml(String(opts.format))}"/>`);
   if (opts.levelRestart !== undefined)
     children.push(`<w:lvlRestart w:val="${decimalNumber(opts.levelRestart)}"/>`);
   if (opts.paragraphStyle !== undefined)
-    children.push(`<w:pStyle w:val="${opts.paragraphStyle}"/>`);
+    children.push(`<w:pStyle w:val="${escapeXml(opts.paragraphStyle)}"/>`);
   // CT_Lvl sequence: pStyle → isLgl → suff (XSD). isLgl must precede suff.
-  if (opts.isLegalNumberingStyle) children.push("<w:isLgl/>");
-  if (opts.suffix) children.push(`<w:suff w:val="${opts.suffix}"/>`);
+  if (opts.isLegalNumberingStyle !== undefined) {
+    children.push(
+      opts.isLegalNumberingStyle ? "<w:isLgl/>" : '<w:isLgl w:val="0"/>',
+    );
+  }
+  if (opts.suffix) children.push(`<w:suff w:val="${escapeXml(String(opts.suffix))}"/>`);
   if (opts.text !== undefined || opts.textNull) {
     const lvlTextAttrs: string[] = [];
-    if (opts.text !== undefined) lvlTextAttrs.push(`w:val="${opts.text}"`);
+    if (opts.text !== undefined) lvlTextAttrs.push(`w:val="${escapeXml(opts.text)}"`);
     if (opts.textNull) lvlTextAttrs.push('w:null="1"');
     children.push(`<w:lvlText ${lvlTextAttrs.join(" ")}/>`);
   }
@@ -517,9 +521,9 @@ function stringifyLevel(opts: LevelsOptions): string {
     children.push(`<w:lvlPicBulletId w:val="${decimalNumber(opts.levelPictureBulletId)}"/>`);
   if (opts.legacy !== undefined) {
     const legacyAttrs: string[] = [`w:legacy="${(opts.legacy.enabled ?? true) ? 1 : 0}"`];
-    if (opts.legacy.space !== undefined) legacyAttrs.push(`w:legacySpace="${opts.legacy.space}"`);
+    if (opts.legacy.space !== undefined) legacyAttrs.push(`w:legacySpace="${escapeXml(String(opts.legacy.space))}"`);
     if (opts.legacy.indent !== undefined)
-      legacyAttrs.push(`w:legacyIndent="${opts.legacy.indent}"`);
+      legacyAttrs.push(`w:legacyIndent="${escapeXml(String(opts.legacy.indent))}"`);
     children.push(`<w:legacy ${legacyAttrs.join(" ")}/>`);
   }
   children.push(`<w:lvlJc w:val="${xsdJcAlignment.to(opts.alignment ?? AlignmentType.START)}"/>`);
@@ -534,7 +538,7 @@ function stringifyLevel(opts: LevelsOptions): string {
   // w15:tentative is optional; only emit when carried (matches sources that omit it).
   if (opts.w15Tentative !== undefined)
     lvlAttrs.push(`w15:tentative="${opts.w15Tentative ? 1 : 0}"`);
-  if (opts.templateCode !== undefined) lvlAttrs.push(`w:tplc="${opts.templateCode}"`);
+  if (opts.templateCode !== undefined) lvlAttrs.push(`w:tplc="${escapeXml(opts.templateCode)}"`);
   if (opts.tentative !== undefined) lvlAttrs.push(`w:tentative="${opts.tentative ? 1 : 0}"`);
 
   return `<w:lvl ${lvlAttrs.join(" ")}>${children.join("")}</w:lvl>`;
@@ -798,7 +802,8 @@ function parseLevelEl(
     if (val) opts.paragraphStyle = val;
   }
 
-  if (findChild(el, "w:isLgl")) opts.isLegalNumberingStyle = true;
+  const isLgl = findChild(el, "w:isLgl");
+  if (isLgl) opts.isLegalNumberingStyle = attrBool(isLgl, "w:val") ?? true;
 
   const lvlText = findChild(el, "w:lvlText");
   if (lvlText) {

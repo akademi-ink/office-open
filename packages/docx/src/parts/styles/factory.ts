@@ -126,16 +126,20 @@ function stringifyStyleLevelChildren(opts: StyleOptions & { id?: string }): stri
   if (opts.basedOn) parts.push(`<w:basedOn w:val="${escapeXml(opts.basedOn)}"/>`);
   if (opts.next) parts.push(`<w:next w:val="${escapeXml(opts.next)}"/>`);
   if (opts.link) parts.push(`<w:link w:val="${escapeXml(opts.link)}"/>`);
-  if (opts.autoRedefine) parts.push("<w:autoRedefine/>");
-  if (opts.hidden) parts.push("<w:hidden/>");
+  const flag = (name: string, value: boolean | undefined): void => {
+    if (value !== undefined)
+      parts.push(value ? `<w:${name}/>` : `<w:${name} w:val="0"/>`);
+  };
+  flag("autoRedefine", opts.autoRedefine);
+  flag("hidden", opts.hidden);
   if (opts.uiPriority !== undefined) parts.push(`<w:uiPriority w:val="${opts.uiPriority}"/>`);
-  if (opts.semiHidden) parts.push("<w:semiHidden/>");
-  if (opts.unhideWhenUsed) parts.push("<w:unhideWhenUsed/>");
-  if (opts.quickFormat) parts.push("<w:qFormat/>");
-  if (opts.locked) parts.push("<w:locked/>");
-  if (opts.personal) parts.push("<w:personal/>");
-  if (opts.personalCompose) parts.push("<w:personalCompose/>");
-  if (opts.personalReply) parts.push("<w:personalReply/>");
+  flag("semiHidden", opts.semiHidden);
+  flag("unhideWhenUsed", opts.unhideWhenUsed);
+  flag("qFormat", opts.quickFormat);
+  flag("locked", opts.locked);
+  flag("personal", opts.personal);
+  flag("personalCompose", opts.personalCompose);
+  flag("personalReply", opts.personalReply);
   if (opts.rsid) parts.push(`<w:rsid w:val="${opts.rsid}"/>`);
   return parts.join("");
 }

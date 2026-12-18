@@ -655,6 +655,34 @@ export function parseParagraphProperties(
     const level = ilvl ? attrNum(ilvl, "w:val") : undefined;
     const numIdEl = findChild(numPr, "w:numId");
     const numId = numIdEl ? attr(numIdEl, "w:val") : undefined;
+    const readRevisions = () => {
+      const extra: {
+        numberingChange?: { original: string; id: string; author: string; date?: string };
+        insertion?: NumberingInsertionOptions;
+      } = {};
+      const numberingChangeEl = findChild(numPr, "w:numberingChange");
+      if (numberingChangeEl) {
+        const nc: { original: string; id: string; author: string; date?: string } = {
+          original: attr(numberingChangeEl, "w:original") ?? "",
+          id: attr(numberingChangeEl, "w:id") ?? "",
+          author: attr(numberingChangeEl, "w:author") ?? "",
+        };
+        const ncDate = attr(numberingChangeEl, "w:date");
+        if (ncDate) nc.date = ncDate;
+        extra.numberingChange = nc;
+      }
+      const insEl = findChild(numPr, "w:ins");
+      if (insEl) {
+        const ins: Partial<NumberingInsertionOptions> = {
+          id: attr(insEl, "w:id") ?? "",
+          author: attr(insEl, "w:author") ?? "",
+        };
+        const insDate = attr(insEl, "w:date");
+        if (insDate) ins.date = insDate;
+        extra.insertion = ins as NumberingInsertionOptions;
+      }
+      return extra;
+    };
     if (numId === "0") {
       // numId=0 is the OOXML reserved value that cancels numbering inherited
       // from the paragraph style — emit numId=0 verbatim instead of falling
@@ -679,31 +707,14 @@ export function parseParagraphProperties(
           numberingChange?: { original: string; id: string; author: string; date?: string };
           insertion?: NumberingInsertionOptions;
         } = { revisionOnly: true };
-        if (numberingChangeEl) {
-          const nc: { original: string; id: string; author: string; date?: string } = {
-            original: attr(numberingChangeEl, "w:original") ?? "",
-            id: attr(numberingChangeEl, "w:id") ?? "",
-            author: attr(numberingChangeEl, "w:author") ?? "",
-          };
-          const ncDate = attr(numberingChangeEl, "w:date");
-          if (ncDate) nc.date = ncDate;
-          rev.numberingChange = nc;
-        }
-        if (insEl) {
-          const ins: Partial<NumberingInsertionOptions> = {
-            id: attr(insEl, "w:id") ?? "",
-            author: attr(insEl, "w:author") ?? "",
-          };
-          const insDate = attr(insEl, "w:date");
-          if (insDate) ins.date = insDate;
-          rev.insertion = ins as NumberingInsertionOptions;
-        }
+        const revisions = readRevisions();
+        if (revisions.numberingChange) rev.numberingChange = revisions.numberingChange;
+        if (revisions.insertion) rev.insertion = revisions.insertion;
         opts.numbering = rev;
       }
-    } else if (ctx.numberingCache.size > 0) {
-      // Cache lookup ("" = a w:num lacking the abstractNumId child → treated
-      // like an unknown id, falling to the bullet, same as the old inline scan).
+    } else {
       const abstractNumId = ctx.numIdCache.get(numId);
+      const revisions = readRevisions();
       if (abstractNumId) {
         // autoStyle: false suppresses the ListParagraph pStyle auto-injection
         // in stringifyParagraphProperties. Round-tripped list paragraphs carry
@@ -717,35 +728,28 @@ export function parseParagraphProperties(
           numberingChange?: { original: string; id: string; author: string; date?: string };
           insertion?: NumberingInsertionOptions;
         } = { reference: `list_${numId}`, level, autoStyle: false };
-        // w:numberingChange (CT_TrackChangeNumbering) — child of w:numPr
-        const numberingChangeEl = findChild(numPr, "w:numberingChange");
-        if (numberingChangeEl) {
-          const nc: { original: string; id: string; author: string; date?: string } = {
-            original: attr(numberingChangeEl, "w:original") ?? "",
-            id: attr(numberingChangeEl, "w:id") ?? "",
-            author: attr(numberingChangeEl, "w:author") ?? "",
-          };
-          const ncDate = attr(numberingChangeEl, "w:date");
-          if (ncDate) nc.date = ncDate;
-          numberingOpts.numberingChange = nc;
-        }
-        // w:ins (CT_TrackChange) — numbering applied as a revision
-        const insEl = findChild(numPr, "w:ins");
-        if (insEl) {
-          const ins: Partial<NumberingInsertionOptions> = {
-            id: attr(insEl, "w:id") ?? "",
-            author: attr(insEl, "w:author") ?? "",
-          };
-          const insDate = attr(insEl, "w:date");
-          if (insDate) ins.date = insDate;
-          numberingOpts.insertion = ins as NumberingInsertionOptions;
-        }
+        if (revisions.numberingChange) numberingOpts.numberingChange = revisions.numberingChange;
+        if (revisions.insertion) numberingOpts.insertion = revisions.insertion;
         opts.numbering = numberingOpts;
       } else {
-        opts.bullet = { level: level ?? 0 };
+        // The concrete w:numId has no definition in numbering.xml (source
+        // lacked the part or dropped the num). Preserve the literal numId
+        // instead of fabricating a bullet (numId=1 + ListParagraph): the
+        // reference keeps the model reference-shaped for consumers while
+        // rawNumId tells the writer to emit the source id verbatim.
+        const raw: {
+          reference: string;
+          rawNumId: string | number;
+          level?: number;
+          autoStyle?: boolean;
+          numberingChange?: { original: string; id: string; author: string; date?: string };
+          insertion?: NumberingInsertionOptions;
+        } = { reference: `list_${numId}`, rawNumId: numId };
+        if (level !== undefined) raw.level = level;
+        if (revisions.numberingChange) raw.numberingChange = revisions.numberingChange;
+        if (revisions.insertion) raw.insertion = revisions.insertion;
+        opts.numbering = raw;
       }
-    } else {
-      opts.bullet = { level: level ?? 0 };
     }
   }
 
@@ -855,6 +859,22 @@ export function parseParagraphProperties(
         id: attrNum(del, "w:id") ?? 0,
         author: attr(del, "w:author") ?? "",
         date: attr(del, "w:date") ?? "",
+      };
+    }
+    const moveFrom = findChild(rPr, "w:moveFrom");
+    if (moveFrom) {
+      run.moveFrom = {
+        id: attrNum(moveFrom, "w:id") ?? 0,
+        author: attr(moveFrom, "w:author") ?? "",
+        date: attr(moveFrom, "w:date") ?? "",
+      };
+    }
+    const moveTo = findChild(rPr, "w:moveTo");
+    if (moveTo) {
+      run.moveTo = {
+        id: attrNum(moveTo, "w:id") ?? 0,
+        author: attr(moveTo, "w:author") ?? "",
+        date: attr(moveTo, "w:date") ?? "",
       };
     }
     opts.run = run;
@@ -1577,6 +1597,7 @@ function parseTrackChangeRuns(
   const fieldState = initialFieldRunState();
   fieldState.verbatimMarkers = verbatimFieldMarkers;
   for (const sub of el.elements ?? []) {
+    if (!sub || sub.type !== "element" || !sub.name) continue;
     if (sub.name === "w:r") {
       const fed = feedFieldRun(sub, fieldState, ctx);
       if (fed.consumed) {
@@ -1664,6 +1685,7 @@ function collectRunText(el: Element): string {
 function parseContainerChildren(el: Element, ctx: DocxReadContext): ParagraphChild[] {
   const children: ParagraphChild[] = [];
   for (const sub of el.elements ?? []) {
+    if (!sub || sub.type !== "element" || !sub.name) continue;
     switch (sub.name) {
       case "w:r": {
         const parsed = parseRun(sub, ctx);
@@ -1834,7 +1856,7 @@ export function parseBookmarkEndOptions(el: Element): MarkupRangeOptions | undef
  * nest another hyperlink (pandoc emits these for nested anchors) — recursion
  * handles both levels through the same shape.
  */
-function parseHyperlinkChild(child: Element, ctx: DocxReadContext): ParagraphChild | null {
+function parseHyperlinkChild(child: Element, ctx: DocxReadContext): ParagraphChild[] {
   const hl: Partial<HyperlinkInlineOptions> = {};
   const rId = attr(child, "r:id");
   if (rId) {
@@ -1859,48 +1881,19 @@ function parseHyperlinkChild(child: Element, ctx: DocxReadContext): ParagraphChi
   const history = attrBool(child, "w:history");
   if (history !== undefined) hl.history = history;
 
-  const linkRuns: (RunOptions | string | ParagraphChild)[] = [];
-  // Field accumulator scoped to the hyperlink: Word nests complex fields
-  // inside link content (e.g. the PAGEREF page number of a TOC entry),
-  // fully closed within the hyperlink element.
-  const fieldState = initialFieldRunState();
-  for (const sub of child.elements ?? []) {
-    if (sub.name === "w:r") {
-      const fed = feedFieldRun(sub, fieldState, ctx);
-      if (fed.consumed) {
-        if (fed.child) linkRuns.push(fed.child);
-        continue;
-      }
-      // Drawing runs inside hyperlinks (image links) resolve through the
-      // same paragraph-child extraction — parseRun skips w:drawing.
-      const drawingChild = parseDrawingRunChild(sub, ctx);
-      if (drawingChild) {
-        linkRuns.push(drawingChild);
-        continue;
-      }
-      const parsed = parseRun(sub, ctx);
-      const runOpts = parsedRunToOptions(parsed);
-      // parsedRunToOptions returns { commentReference } for pure
-      // comment-reference runs; hyperlink children are runs, so skip it.
-      if (!("commentReference" in runOpts)) {
-        linkRuns.push(runOpts);
-      }
-    } else if (sub.name === "w:hyperlink") {
-      const nested = parseHyperlinkChild(sub, ctx);
-      if (nested) linkRuns.push(nested);
-    } else if (sub.name === "w:bookmarkStart") {
-      // Bookmarks may open inside link content (Word parks _GoBack on the
-      // last edit position, often an image link run).
-      const bookmarkStart = parseBookmarkStartOptions(sub);
-      if (bookmarkStart) linkRuns.push({ bookmarkStart });
-    } else if (sub.name === "w:bookmarkEnd") {
-      const bookmarkEnd = parseBookmarkEndOptions(sub);
-      if (bookmarkEnd) linkRuns.push({ bookmarkEnd });
-    }
+  // CT_Hyperlink content is the full EG_PContent set (runs, nested links,
+  // track-change wrappers, bookmarks/comment ranges, SDT/smartTag/customXml,
+  // dir/bdo, fldSimple, drawings, math, subDoc …). Reuse the paragraph child
+  // walker so every member keeps its order and unknown members stay verbatim.
+  const linkRuns = parseRunLevelChildren(child.elements, ctx);
+  if (linkRuns.length === 0) return [];
+  if (!hl.url && !hl.anchor) {
+    // No resolvable relationship target/anchor: emit the body as plain
+    // content instead of dropping it (or emitting a dangling link).
+    return linkRuns;
   }
-  if (linkRuns.length === 0) return null;
   hl.children = linkRuns;
-  return { hyperlink: hl };
+  return [{ hyperlink: hl }];
 }
 
 /**
@@ -1928,6 +1921,9 @@ function parseRunLevelChildren(
     );
 
   for (const child of elements ?? []) {
+    // Whitespace text nodes from pretty-printed source XML are not EG_PContent
+    // members — skipping them stops them becoming phantom rawXml atoms.
+    if (!child || child.type !== "element" || !child.name) continue;
     switch (child.name) {
       case "w:pPr":
         break;
@@ -1961,14 +1957,17 @@ function parseRunLevelChildren(
         break;
       }
       case "w:hyperlink": {
-        const hlChild = parseHyperlinkChild(child, ctx);
+        const hlChildren = parseHyperlinkChild(child, ctx);
+        if (hlChildren.length === 0) break;
+        // A resolvable link is `{ hyperlink }`; an unresolvable one returns
+        // its body children as plain content. Route the whole set through the
+        // field-result capture, otherwise append all.
         const activeFrame = fieldState.frames?.[fieldState.frames.length - 1];
-        if (hlChild && activeFrame?.collectingResult) {
-          activeFrame.resultChildren.push(hlChild);
+        if (activeFrame?.collectingResult) {
+          activeFrame.resultChildren.push(...hlChildren);
           break;
         }
         if (
-          hlChild &&
           fieldState.kind === "complex" &&
           fieldState.collectingResult &&
           fieldState.depth === 1 &&
@@ -1979,11 +1978,11 @@ function parseRunLevelChildren(
           // instead of splitting it out of the field. A nested frame owns its
           // own result list so the link cannot escape to the outer paragraph.
           const frame = fieldState.frames?.[fieldState.frames.length - 1];
-          if (frame && frame.collectingResult) frame.resultChildren.push(hlChild);
-          else fieldState.resultChildren.push(hlChild);
+          if (frame && frame.collectingResult) frame.resultChildren.push(...hlChildren);
+          else fieldState.resultChildren.push(...hlChildren);
           break;
         }
-        if (hlChild) childList.push(hlChild);
+        childList.push(...hlChildren);
         break;
       }
       case "w:subDoc": {
@@ -2142,22 +2141,35 @@ function parseRunLevelChildren(
           // those count as display text too.
           let cachedValue = "";
           const cachedRunEls: Element[] = [];
+          // CT_SimpleField content is EG_PContent, not runs only: hyperlinks,
+          // bookmarks, tracked changes, SDTs, etc. all legally appear between
+          // fldSimple tags and must round-trip in order.
+          const cachedChildEls: Element[] = [];
+          let hasNonRunChild = false;
           for (const sub of child.elements ?? []) {
+            if (!sub || sub.type !== "element" || !sub.name) continue;
+            cachedChildEls.push(sub);
             if (sub.name === "w:r") {
               cachedValue += collectRunText(sub);
               for (const rc of sub.elements ?? []) {
                 if (rc.name === "w:instrText") cachedValue += textOf(rc) ?? "";
               }
               cachedRunEls.push(sub);
+            } else {
+              hasNonRunChild = true;
             }
           }
           // Mark the cached value present when any run sat inside the field —
           // empty-text results still round-trip their run.
           if (cachedRunEls.length > 0) sf.cachedValue = cachedValue;
           // The plain template emits one bare text run — cached runs carrying
-          // rPr (Word marks field results w:noProof) go through verbatim.
-          if (!isPlainFieldRuns(cachedRunEls, undefined, ["w:t", "w:instrText"])) {
-            sf.cachedRunsXml = cachedRunEls.map((el) => stringifyElement(el)).join("");
+          // rPr (Word marks field results w:noProof) or any non-run child go
+          // through verbatim.
+          if (
+            hasNonRunChild ||
+            !isPlainFieldRuns(cachedRunEls, undefined, ["w:t", "w:instrText"])
+          ) {
+            sf.cachedRunsXml = cachedChildEls.map((el) => stringifyElement(el)).join("");
           }
           const sfLock = attrBool(child, "w:fldLock");
           if (sfLock !== undefined) sf.fieldLock = sfLock;

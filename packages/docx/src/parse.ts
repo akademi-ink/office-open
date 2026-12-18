@@ -5,7 +5,7 @@ import {
   detectDigitalSignatures,
   detectEncryptedContainer,
   isEncryptedContainer,
-  resolveRelationshipTarget,
+  resolvePartPath,
   toUint8Array,
   toUint8ArrayAsync,
 } from "@office-open/core";
@@ -77,6 +77,8 @@ export interface DocxPartRefs {
   hyperlinks: Map<string, string>;
   /** word/charts/chartN.xml keyed by rId */
   charts: Map<string, string>;
+  /** word/charts/chartExN.xml keyed by rId (layout model + rel preservation) */
+  chartEx?: Map<string, string>;
   /** word/diagrams/dataN.xml keyed by rId */
   diagramData: Map<string, string>;
   /** word/diagrams/layoutN.xml keyed by rId */
@@ -178,19 +180,34 @@ function resolveEmbeddedFontData(fonts: EmbeddedFontOptionsWithKey[], doc: Parse
     if (!type.includes("/font")) continue;
     const id = attr(child, "Id") ?? "";
     const target = attr(child, "Target") ?? "";
-    if (id && target) ridToPath.set(id, resolveRelationshipTarget("word/fontTable.xml", target));
+    if (id && target)
+      ridToPath.set(
+        id,
+        resolvePartPath("word/fontTable.xml", target, (path) => doc.has(path)),
+      );
   }
   for (const font of fonts) {
-    if (!font.embedRid) continue;
-    const odttfPath = ridToPath.get(font.embedRid);
-    if (!odttfPath) continue;
-    const decoded = decodeUriPath(odttfPath);
-    const bytes = doc.getRaw(odttfPath) ?? doc.getRaw(decoded);
-    if (bytes) {
-      font.data = Buffer.from(bytes);
-      font.rawOdttf = true;
-      font.odttfPath = decoded;
-    }
+    const resolveFace = (
+      face: { embedRid?: string; data?: Uint8Array; rawOdttf?: boolean; odttfPath?: string },
+    ): void => {
+      if (!face.embedRid) return;
+      const odttfPath = ridToPath.get(face.embedRid);
+      if (!odttfPath) return;
+      const direct = doc.getRaw(odttfPath);
+      // Always keep the unescaped path for round-trip: FontWrapper re-escapes
+      // each relationship target once, so storing an already-escaped source
+      // path here would double-encode its `%` sequences.
+      const decoded = decodeUriPath(odttfPath);
+      const bytes = direct ?? doc.getRaw(decoded);
+      if (!bytes) return;
+      face.data = bytes;
+      face.rawOdttf = true;
+      face.odttfPath = decoded;
+    };
+    resolveFace(font);
+    if (font.embedBold) resolveFace(font.embedBold);
+    if (font.embedItalic) resolveFace(font.embedItalic);
+    if (font.embedBoldItalic) resolveFace(font.embedBoldItalic);
   }
 }
 
@@ -200,6 +217,7 @@ function parseDocPartRefs(doc: ParsedArchive): DocxPartRefs {
     footers: new Map(),
     hyperlinks: new Map(),
     charts: new Map(),
+    chartEx: new Map(),
     diagramData: new Map(),
     diagramLayout: new Map(),
     diagramQuickStyle: new Map(),
@@ -225,7 +243,7 @@ function parseDocPartRefs(doc: ParsedArchive): DocxPartRefs {
     const id = attr(child, "Id") ?? "";
     if (!target) continue;
 
-    const path = resolveRelationshipTarget("word/document.xml", target);
+    const path = resolvePartPath("word/document.xml", target, (p) => doc.has(p));
 
     if (type.includes("/header")) {
       refs.headers.set(id, path);
@@ -245,8 +263,12 @@ function parseDocPartRefs(doc: ParsedArchive): DocxPartRefs {
       refs.comments = path;
     } else if (type.includes("/people")) {
       refs.people = path;
-    } else if (type.includes("/chart")) {
+    } else if (type.split("/").pop() === "chart") {
+      // Classic DrawingML chart only: chartEx (`…/relationships/chartEx`)
+      // and chartUserShapes are different part models, never absorbed here.
       refs.charts.set(id, path);
+    } else if (type.toLowerCase().endsWith("/chartex")) {
+      refs.chartEx.set(id, path);
     } else if (type.includes("/diagramData")) {
       refs.diagramData.set(id, path);
     } else if (type.includes("/diagramLayout")) {
@@ -319,7 +341,7 @@ function parseDocPartRefs(doc: ParsedArchive): DocxPartRefs {
           partMap = new Map();
           refs.partMedia.set(partPath, partMap);
         }
-        partMap.set(id, resolveRelationshipTarget(partPath, target));
+        partMap.set(id, resolvePartPath(partPath, target, (p) => doc.has(p)));
         if (type.includes("/oleObject") || type.includes("/package")) {
           let typeMap = refs.partEmbeddingTypes.get(partPath);
           if (!typeMap) {
@@ -342,7 +364,7 @@ function parseDocPartRefs(doc: ParsedArchive): DocxPartRefs {
           partMap = new Map();
           refs.partTextBoxes.set(partPath, partMap);
         }
-        partMap.set(id, resolveRelationshipTarget(partPath, target));
+        partMap.set(id, resolvePartPath(partPath, target, (p) => doc.has(p)));
       }
     }
   }
@@ -661,7 +683,18 @@ function parseDocumentFromDocx(docx: DocxDocument): DocumentOptions {
       resolveEmbeddedFontData(ftResult.fonts, docx.doc);
       // embedRid is a resolve-time lookup key — the FontWrapper reassigns it
       // on generate, so it must not leak into the public options JSON.
-      opts.fonts = ftResult.fonts.map(({ embedRid: _embedRid, ...font }) => font);
+      const stripVariant = <T extends { embedRid?: string }>(variant: T) => {
+        const { embedRid: _rid, ...rest } = variant;
+        return rest;
+      };
+      opts.fonts = ftResult.fonts.map(
+        ({ embedRid: _embedRid, embedBold, embedItalic, embedBoldItalic, ...font }) => ({
+          ...font,
+          ...(embedBold ? { embedBold: stripVariant(embedBold) } : {}),
+          ...(embedItalic ? { embedItalic: stripVariant(embedItalic) } : {}),
+          ...(embedBoldItalic ? { embedBoldItalic: stripVariant(embedBoldItalic) } : {}),
+        }),
+      );
     }
   }
 

@@ -124,13 +124,29 @@ export function compileDocument(
   // Font files — only fonts carrying binary data produce a .odttf part.
   // Round-tripped fonts (rawOdttf) keep their original obfuscated bytes.
   for (const font of ctx.fontTable.fontOptionsWithKey) {
-    if (font.data === undefined) continue;
     const [nameWithoutExtension] = font.name.split(".");
     // Pack the font part under the URI-escaped path so the ZIP item name
     // equals the escaped rel Target byte-for-byte (readers resolve the
     // Target as a URI; an unescaped part name with spaces never matches).
-    const filePath = uriEscapePath(font.odttfPath ?? `word/fonts/${nameWithoutExtension}.odttf`);
-    files[filePath] = font.rawOdttf ? font.data : obfuscate(font.data, font.fontKey);
+    if (font.data !== undefined) {
+      const filePath = uriEscapePath(font.odttfPath ?? `word/fonts/${nameWithoutExtension}.odttf`);
+      files[filePath] = font.rawOdttf ? font.data : obfuscate(font.data, font.fontKey);
+    }
+    // Bold/italic/bold-italic faces ride their own obfuscated font parts and
+    // may exist even when the source declared no regular face.
+    for (const [suffix, variant] of [
+      ["-bold", font.embedBold],
+      ["-italic", font.embedItalic],
+      ["-boldItalic", font.embedBoldItalic],
+    ] as const) {
+      if (!variant || variant.data === undefined) continue;
+      const variantPath = uriEscapePath(
+        variant.odttfPath ?? `word/fonts/${nameWithoutExtension}${suffix}.odttf`,
+      );
+      files[variantPath] = variant.rawOdttf
+        ? variant.data
+        : obfuscate(variant.data, (variant.fontKey ?? font.fontKey) as typeof font.fontKey);
+    }
   }
 
   // [Content_Types].xml is serialized last: parts register their media/fonts

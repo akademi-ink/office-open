@@ -55,6 +55,13 @@ export function stringifyTableOfContents(
   trailingXml: string = "",
 ): string {
   const instr = tocInstructionStr(options);
+  // Field instruction is element text, not an attribute: escape only the
+  // markup-significant characters (`&`, `<`, `>`) and keep literal quotes so
+  // the stored field code round-trips byte-identically for existing readers.
+  const instrText = instr
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
   const aliasAttr = alias ? ` w:val="${escapeXml(alias)}"` : "";
 
   // When the rendered entries are carried (round-trip), emit the field clean so
@@ -80,10 +87,10 @@ export function stringifyTableOfContents(
     options.headRunsXml ??
     (ctrl !== undefined
       ? `<w:r>${ctrl}<w:fldChar w:fldCharType="begin"${dirtyAttr}/></w:r>` +
-        `<w:r>${ctrl}<w:instrText xml:space="preserve"> ${instr} </w:instrText></w:r>` +
+        `<w:r>${ctrl}<w:instrText xml:space="preserve"> ${instrText} </w:instrText></w:r>` +
         `<w:r>${ctrl}<w:fldChar w:fldCharType="separate"/></w:r>`
       : `<w:r><w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:cstheme="majorEastAsia" w:hAnsiTheme="majorHAnsi" w:cs="Times New Roman"/></w:rPr><w:fldChar w:fldCharType="begin"${dirtyAttr}/></w:r>` +
-        `<w:r><w:instrText xml:space="preserve"> ${instr} </w:instrText></w:r>` +
+        `<w:r><w:instrText xml:space="preserve"> ${instrText} </w:instrText></w:r>` +
         `<w:r><w:fldChar w:fldCharType="separate"/></w:r>`);
   // The end run's rPr is independent of the control runs in Word: "" = the
   // source's end run carried no rPr (must stay bare), undefined = same as

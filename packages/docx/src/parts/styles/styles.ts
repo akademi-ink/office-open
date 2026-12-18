@@ -429,15 +429,20 @@ function parseStyleElement(
     if (val !== undefined) opts.uiPriority = val;
   }
 
-  if (findChild(el, "w:qFormat")) opts.quickFormat = true;
-  if (findChild(el, "w:semiHidden")) opts.semiHidden = true;
-  if (findChild(el, "w:unhideWhenUsed")) opts.unhideWhenUsed = true;
-  if (findChild(el, "w:autoRedefine")) opts.autoRedefine = true;
-  if (findChild(el, "w:locked")) opts.locked = true;
-  if (findChild(el, "w:personal")) opts.personal = true;
-  if (findChild(el, "w:personalCompose")) opts.personalCompose = true;
-  if (findChild(el, "w:personalReply")) opts.personalReply = true;
-  if (findChild(el, "w:hidden")) opts.hidden = true;
+  for (const [tag, key] of [
+    ["w:qFormat", "quickFormat"],
+    ["w:semiHidden", "semiHidden"],
+    ["w:unhideWhenUsed", "unhideWhenUsed"],
+    ["w:autoRedefine", "autoRedefine"],
+    ["w:locked", "locked"],
+    ["w:personal", "personal"],
+    ["w:personalCompose", "personalCompose"],
+    ["w:personalReply", "personalReply"],
+    ["w:hidden", "hidden"],
+  ] as const) {
+    const child = findChild(el, tag);
+    if (child) opts[key] = attrBool(child, "w:val") ?? true;
+  }
 
   const rsidEl = findChild(el, "w:rsid");
   if (rsidEl) {

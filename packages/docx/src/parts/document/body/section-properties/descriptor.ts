@@ -37,6 +37,7 @@ import {
 } from "@parts/document/body/section-properties/section-properties";
 import type { HeaderFooterReference } from "@parts/header-footer";
 import type { BorderOptions } from "@shared/border";
+import { parseBorderSide } from "@shared/border";
 import { NumberFormat } from "@shared/constants";
 import type { BodyContext } from "@shared/index";
 import { autoRevisionId } from "@shared/track-revision/track-revision";
@@ -227,7 +228,11 @@ function stringifySectionPropertiesChange(opts: SectionPropertiesChangeOptions):
   const innerXml = stringifySectionPropertiesInner(inner, true);
   // The snapshot's own rsid attributes round-trip too (CT_SectPrChange's
   // inner CT_SectPr carries them just like the top-level element).
-  return `<w:sectPrChange w:author="${escapeXml(author)}" w:date="${escapeXml(date)}" w:id="${id ?? autoRevisionId()}"><w:sectPr${sectPrRsidAttrs(inner)}>${innerXml}</w:sectPr></w:sectPrChange>`;
+  const dateAttr =
+    date !== undefined && date !== null && date !== ""
+      ? ` w:date="${escapeXml(String(date))}"`
+      : "";
+  return `<w:sectPrChange w:author="${escapeXml(String(author ?? ""))}"${dateAttr} w:id="${id ?? autoRevisionId()}"><w:sectPr${sectPrRsidAttrs(inner)}>${innerXml}</w:sectPr></w:sectPrChange>`;
 }
 
 // ── Core XML builder ──
@@ -591,15 +596,8 @@ export function parseSectionPropertiesEl(el: Element): SectionPropertiesOptions 
     for (const side of ["top", "left", "bottom", "right"] as const) {
       const sideEl = findChild(pgBorders, `w:${side}`);
       if (!sideEl) continue;
-      const val = attr(sideEl, "w:val");
-      if (!val) continue; // CT_Border/@val is XSD-required
-      const b: BorderOptions = { style: val as BorderOptions["style"] };
-      const color = attr(sideEl, "w:color");
-      if (color) b.color = color;
-      const sz = attrNum(sideEl, "w:sz");
-      if (sz !== undefined) b.size = sz;
-      const space = attrNum(sideEl, "w:space");
-      if (space !== undefined) b.space = space;
+      const b = parseBorderSide(sideEl);
+      if (!b) continue; // CT_Border/@val is XSD-required
       borders[side] = b;
     }
     const display = attr(pgBorders, "w:display");

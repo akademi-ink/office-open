@@ -12,7 +12,7 @@ import { convertToTwip, mapOptional, xsdVerticalMergeRev } from "@office-open/co
 import { xsdJcAlignment } from "@office-open/core";
 import { xsdTableWidthType } from "@office-open/core";
 import type { UniversalMeasure } from "@office-open/core";
-import { attrsRaw, escapeXml } from "@office-open/xml";
+import { attrs as xmlAttrs, escapeXml } from "@office-open/xml";
 import type { TableCellSpacingProperties } from "@parts/table/table-cell-spacing";
 import type { TableCellBordersOptions } from "@parts/table/table-cell/table-cell-components";
 import { VerticalMergeType } from "@parts/table/table-cell/table-cell-components";
@@ -61,7 +61,7 @@ function tableWidthValue(
 
 function tableWidthStr(name: string, opts: TableWidthProperties): string {
   const type = opts.type ?? WidthType.AUTO;
-  const a = attrsRaw({
+  const a = xmlAttrs({
     "w:w": tableWidthValue(opts.size, type),
     "w:type": xsdTableWidthType.to(type),
   });
@@ -130,7 +130,7 @@ function cellBordersStr(opts: TableCellBordersOptions): string | undefined {
 // ── Float properties string ──
 
 function floatPropertiesStr(opts: TableFloatOptions): string {
-  const a = attrsRaw({
+  const a = xmlAttrs({
     "w:horzAnchor": opts.horizontalAnchor,
     "w:vertAnchor": opts.verticalAnchor,
     "w:tblpX":
@@ -160,7 +160,7 @@ function tableLookStr(opts: TableLookOptions): string {
   // XML polarity inverts banding: w:noHBand="1" disables row banding.
   // ST_OnOff emits as 1/0 to match every other on/off attribute in the package.
   const onOffAttr = (v: boolean | undefined) => mapOptional(v, (b) => (b ? 1 : 0));
-  const a = attrsRaw({
+  const a = xmlAttrs({
     "w:val": opts.val,
     "w:firstRow": onOffAttr(opts.firstRow),
     "w:lastRow": onOffAttr(opts.lastRow),
@@ -175,7 +175,7 @@ function tableLookStr(opts: TableLookOptions): string {
 // ── Conditional format style string (CT_Cnf) ──
 
 function cnfStyleStr(opts: CnfStyleOptions): string {
-  const a = attrsRaw({
+  const a = xmlAttrs({
     "w:val": opts.val,
     "w:firstRow": opts.firstRow,
     "w:lastRow": opts.lastRow,
@@ -196,7 +196,7 @@ function cnfStyleStr(opts: CnfStyleOptions): string {
 // ── Change/revision attribute string ──
 
 function changeAttrStr(tag: string, opts: ChangedProperties): string {
-  const a = attrsRaw({
+  const a = xmlAttrs({
     "w:author": escapeXml(opts.author),
     "w:date": escapeXml(opts.date),
     "w:id": opts.id ?? autoRevisionId(),
@@ -218,14 +218,14 @@ function cellMergeStr(opts: CellMergeAttributes): string {
   if (opts.verticalMergeOriginal !== undefined) {
     attrs["w:vMergeOrig"] = xsdVerticalMergeRev.to(opts.verticalMergeOriginal);
   }
-  const a = attrsRaw(attrs);
+  const a = xmlAttrs(attrs);
   return `<w:cellMerge${a}/>`;
 }
 
 // ── Cell spacing string ──
 
 function cellSpacingStr(opts: TableCellSpacingProperties): string {
-  const a = attrsRaw({
+  const a = xmlAttrs({
     "w:w": tableWidthValue(opts.size, opts.type),
     "w:type": opts.type !== undefined ? xsdTableWidthType.to(opts.type) : undefined,
   });
@@ -238,7 +238,7 @@ function stringifyTablePropertiesChangeInner(options: TablePropertiesChangeOptio
   // The embedded w:tblPr is CT_TblPrBase — no nested tblPrChange.
   const { revision: _rev, ...innerOptions } = options;
   const inner = stringifyTablePropertiesInner({ ...innerOptions, includeIfEmpty: true });
-  const a = attrsRaw({
+  const a = xmlAttrs({
     "w:author": escapeXml(options.author),
     "w:date": escapeXml(options.date),
     "w:id": options.id ?? autoRevisionId(),
@@ -254,13 +254,13 @@ function stringifyTablePropertiesInner(
   const parts: string[] = [];
 
   if (options.style) {
-    parts.push(`<w:tblStyle w:val="${options.style}"/>`);
+    parts.push(`<w:tblStyle w:val="${escapeXml(options.style)}"/>`);
   }
 
   if (options.float) {
     parts.push(floatPropertiesStr(options.float));
     if (options.float.overlap) {
-      parts.push(`<w:tblOverlap w:val="${options.float.overlap}"/>`);
+      parts.push(`<w:tblOverlap w:val="${escapeXml(options.float.overlap)}"/>`);
     }
   }
 
@@ -302,7 +302,7 @@ function stringifyTablePropertiesInner(
   }
 
   if (options.layout) {
-    parts.push(`<w:tblLayout w:type="${options.layout}"/>`);
+    parts.push(`<w:tblLayout w:type="${escapeXml(options.layout)}"/>`);
   }
 
   if (options.margins) {
@@ -315,11 +315,11 @@ function stringifyTablePropertiesInner(
   }
 
   if (options.caption !== undefined) {
-    parts.push(`<w:tblCaption w:val="${options.caption}"/>`);
+    parts.push(`<w:tblCaption w:val="${escapeXml(options.caption)}"/>`);
   }
 
   if (options.description !== undefined) {
-    parts.push(`<w:tblDescription w:val="${options.description}"/>`);
+    parts.push(`<w:tblDescription w:val="${escapeXml(options.description)}"/>`);
   }
 
   if (options.revision) {
@@ -345,7 +345,7 @@ function stringifyTableRowPropertiesChangeInner(options: TableRowPropertiesChang
   // TableRowPropertiesChangeOptions already narrows to CT_TrPrBase fields —
   // ins/del/trPrChange live only on the full TableRowPropertiesOptions.
   const inner = stringifyTableRowPropertiesInner({ ...options, includeIfEmpty: true });
-  const a = attrsRaw({
+  const a = xmlAttrs({
     "w:author": escapeXml(options.author),
     "w:date": escapeXml(options.date),
     "w:id": options.id ?? autoRevisionId(),
@@ -393,7 +393,7 @@ function stringifyTableRowPropertiesInner(
   }
 
   if (options.height) {
-    const a = attrsRaw({
+    const a = xmlAttrs({
       "w:val": convertToTwip(options.height.value),
       "w:hRule": options.height.rule,
     });
@@ -446,7 +446,7 @@ function stringifyTableCellPropertiesChangeInner(
   // (cellIns/cellDel/cellMerge) — the snapshot's own revision markers
   // round-trip, same as every other property in the snapshot.
   const inner = stringifyTableCellPropertiesInner({ ...options, includeIfEmpty: true });
-  const a = attrsRaw({
+  const a = xmlAttrs({
     "w:author": escapeXml(options.author),
     "w:date": escapeXml(options.date),
     "w:id": options.id ?? autoRevisionId(),
@@ -509,7 +509,7 @@ function stringifyTableCellPropertiesInner(
   }
 
   if (options.textDirection) {
-    parts.push(`<w:textDirection w:val="${options.textDirection}"/>`);
+    parts.push(`<w:textDirection w:val="${escapeXml(options.textDirection)}"/>`);
   }
 
   if (options.fitText !== undefined) {
@@ -517,7 +517,7 @@ function stringifyTableCellPropertiesInner(
   }
 
   if (options.verticalAlign) {
-    parts.push(`<w:vAlign w:val="${options.verticalAlign}"/>`);
+    parts.push(`<w:vAlign w:val="${escapeXml(options.verticalAlign)}"/>`);
   }
 
   if (options.hideMark !== undefined) {
@@ -525,7 +525,7 @@ function stringifyTableCellPropertiesInner(
   }
 
   if (options.headers !== undefined) {
-    const headerParts = options.headers.map((h) => `<w:header w:val="${h}"/>`).join("");
+    const headerParts = options.headers.map((h) => `<w:header w:val="${escapeXml(String(h))}"/>`).join("");
     parts.push(`<w:headers>${headerParts}</w:headers>`);
   }
 
@@ -590,7 +590,7 @@ function stringifyTablePropertyExceptionsInner(options: TablePropertyExOptions):
   }
 
   if (options.layout) {
-    parts.push(`<w:tblLayout w:type="${options.layout}"/>`);
+    parts.push(`<w:tblLayout w:type="${escapeXml(options.layout)}"/>`);
   }
 
   if (options.margins) {
@@ -604,7 +604,7 @@ function stringifyTablePropertyExceptionsInner(options: TablePropertyExOptions):
 
   if (options.tblPrExChange) {
     const change = options.tblPrExChange;
-    const a = attrsRaw({
+    const a = xmlAttrs({
       "w:author": escapeXml(change.author),
       "w:date": escapeXml(change.date),
       "w:id": change.id ?? autoRevisionId(),

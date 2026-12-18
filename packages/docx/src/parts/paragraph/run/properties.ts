@@ -231,4 +231,8 @@ export type RunPropertiesChangeOptions = {} & RunPropertiesOptions & ChangedProp
 export type ParagraphRunPropertiesOptions = {
   insertion?: ChangedProperties;
   deletion?: ChangedProperties;
+  /** Paragraph-mark move source revision (w:moveFrom inside w:pPr/w:rPr). */
+  moveFrom?: ChangedProperties;
+  /** Paragraph-mark move destination revision (w:moveTo inside w:pPr/w:rPr). */
+  moveTo?: ChangedProperties;
 } & RunPropertiesOptions;

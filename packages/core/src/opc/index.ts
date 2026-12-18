@@ -6,6 +6,8 @@ export {
   optionalRelsPart,
   partPathToRelsPath,
   resolveRelationshipTarget,
+  resolvePartPath,
+  decodePartPath,
 } from "./relationships";
 export type { RelationshipType } from "./relationships";
 export { Media, type BaseMediaEntry } from "./media";

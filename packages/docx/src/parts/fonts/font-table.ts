@@ -44,6 +44,26 @@ export interface FontSignature {
  * with name/data only; the round-trip fields (rawOdttf/odttfPath/fontKey/
  * subsetted) carry source-file obfuscation state — do not hand-author.
  */
+/**
+ * One embedded face variant (`w:embedBold`/`w:embedItalic`/`w:embedBoldItalic`).
+ * Same byte/obfuscation transport as the regular face; `data` is optional for
+ * metadata-only source declarations.
+ */
+export interface EmbeddedFontVariantOptions {
+  /** Font file data (TTF/OTF raw bytes, ArrayBuffer, or base64 data URL). */
+  data?: DataType;
+  /** Internal round-trip: data holds already-obfuscated .odttf bytes. */
+  rawOdttf?: boolean;
+  /** Internal: original .odttf part path. */
+  odttfPath?: string;
+  /** Internal round-trip: obfuscation GUID read from the source embed element. */
+  fontKey?: string;
+  /** Embedded font is subsetted (CT_FontRel `@subsetted`). */
+  subsetted?: boolean;
+  /** Resolve-time relationship id (stripped before public Options return). */
+  embedRid?: string;
+}
+
 export interface EmbeddedFontOptions {
   /** Font family name */
   name: string;
@@ -86,6 +106,12 @@ export interface EmbeddedFontOptions {
    * Round-trip flag preserved from source embedRegular.
    */
   subsetted?: boolean;
+  /** Embedded bold face (w:embedBold). */
+  embedBold?: EmbeddedFontVariantOptions;
+  /** Embedded italic face (w:embedItalic). */
+  embedItalic?: EmbeddedFontVariantOptions;
+  /** Embedded bold-italic face (w:embedBoldItalic). */
+  embedBoldItalic?: EmbeddedFontVariantOptions;
   /**
    * Markup-compatibility namespace prefix gating this declaration
    * (`mc:AlternateContent/mc:Choice/@Requires`, e.g. "wpc"). When set, the
