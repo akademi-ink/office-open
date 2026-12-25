@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { stringifyTableProperties } from "./stringify";
 import { widthFiftiethsToPct, widthPctToFiftieths } from "./table-width";
 
 describe("widthPctToFiftieths", () => {
@@ -40,5 +41,16 @@ describe("widthFiftiethsToPct", () => {
 
   it("handles negative fiftieths", () => {
     expect(widthFiftiethsToPct(-5000, "percent")).toBe(-100);
+  });
+});
+
+describe("stringifyTableProperties width guard", () => {
+  it("omits w:w without throwing when size is undefined", () => {
+    const xml = stringifyTableProperties({
+      width: { size: undefined as unknown as number, type: "auto" },
+      indent: { size: undefined as unknown as number, type: "dxa" },
+    });
+    expect(xml).toContain('<w:tblW w:type="auto"/>');
+    expect(xml).toContain('<w:tblInd w:type="dxa"/>');
   });
 });

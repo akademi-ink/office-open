@@ -50,9 +50,10 @@ import { borderStr, onOff, shadingStr } from "../paragraph/stringify";
 // (ST_Percentage / ST_UniversalMeasure) that Word treats as auto on tblW. A stray "%"
 // under dxa is a meaningless cross-branch value, passed through verbatim for parity.
 function tableWidthValue(
-  size: TableWidthProperties["size"],
+  size: TableWidthProperties["size"] | undefined,
   type: string | undefined,
-): number | string {
+): number | string | undefined {
+  if (size === undefined || size === null) return undefined;
   if (type === WidthType.PERCENTAGE) return widthPctToFiftieths(size);
   if (typeof size === "number") return size;
   if (size.endsWith("%")) return size;
